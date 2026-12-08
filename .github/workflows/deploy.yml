@@ -72,6 +72,8 @@ jobs:
           workspaces: "app -> target"
 
       - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: "0.13.1"
 
       - name: Install Binaryen (wasm-opt)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq binaryen
