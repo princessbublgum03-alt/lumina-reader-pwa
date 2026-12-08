@@ -69,7 +69,7 @@ jobs:
         working-directory: app
         run: |
           set -e
-          wasm-pack build --target web --release --out-dir dist/pkg
+          wasm-pack build --target web --release --no-opt --out-dir dist/pkg
           wasm-opt -Oz --enable-bulk-memory --strip-debug dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.wasm
 
           cp -r web/* dist/
