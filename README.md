@@ -13,6 +13,10 @@ A minimal, offline-ready reader for your digital library.
 <br />
 <br />
 
+<sub>English | <a href="README.ru.md">Русский</a></sub>
+
+<br />
+
 <sub>Read slowly. Stay curious.</sub>
 
 </div>
@@ -36,5 +40,5 @@ Lumina is a Progressive Web App. Open the reader in your browser and install it 
 ---
 
 <div align="center">
-<sub> LUMINA READER · A quieter way to read </sub>
+<sub>LUMINA READER · A quieter way to read</sub>
 </div>
