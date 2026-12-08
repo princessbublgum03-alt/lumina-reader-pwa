@@ -27,7 +27,7 @@ jobs:
           test -n "$ZIP_FILE"
           unzip -o "$ZIP_FILE" -d app
 
-      - name: Fix EPUB parser temporary string lifetimes
+      - name: Fix EPUB parser temporary string lifetimes (if needed)
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -45,12 +45,14 @@ jobs:
           ]
           for before, after in replacements:
               count = source.count(before)
-              if count != 1:
-                  raise SystemExit(f"Expected exactly one occurrence of {before!r}, found {count}")
-              source = source.replace(before, after)
+              if count == 1:
+                  source = source.replace(before, after)
+              elif count == 0 and after in source:
+                  print("EPUB lifetime fix already present; skipping.")
+              else:
+                  raise SystemExit(f"Unexpected EPUB parser source: {before!r} occurs {count} times")
           path.write_text(source)
           PY
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
