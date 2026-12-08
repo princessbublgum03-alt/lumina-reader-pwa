@@ -70,7 +70,7 @@ jobs:
         run: |
           set -e
           wasm-pack build --target web --release --no-opt --out-dir dist/pkg
-          wasm-opt -Oz --enable-bulk-memory --strip-debug dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.wasm
+          wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --strip-debug dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.wasm
 
           cp -r web/* dist/
           rm -f dist/pkg/.gitignore dist/pkg/package.json dist/pkg/README.md
