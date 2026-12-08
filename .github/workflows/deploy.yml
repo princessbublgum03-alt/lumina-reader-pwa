@@ -1,0 +1,105 @@
+name: Build & Deploy Lumina Reader (Optimized)
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project ZIP (auto-detect filename)
+        run: |
+          set -e
+          ZIP_FILE=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+          test -n "$ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d app
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "app -> target"
+
+      - uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Install binaryen (wasm-opt)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq binaryen
+
+      - name: Build & optimize Rust WASM + PWA assets
+        working-directory: app
+        run: |
+          set -e
+          wasm-pack build --target web --release --out-dir dist/pkg
+          wasm-opt -Oz --enable-bulk-memory --strip-debug dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.wasm
+
+          cp -r web/* dist/
+          rm -f dist/pkg/.gitignore dist/pkg/package.json dist/pkg/README.md
+          touch dist/.nojekyll
+
+          mkdir -p dist/vendor dist/fonts tmp_assets
+          cd tmp_assets
+          npm pack pdfjs-dist@4.8.69 --silent && tar -xzf pdfjs-dist-*.tgz
+          cp package/build/pdf.min.mjs ../dist/vendor/pdf.min.mjs
+          cp package/build/pdf.worker.min.mjs ../dist/vendor/pdf.worker.min.mjs
+          rm -rf package pdfjs-dist-*.tgz
+
+          for pkg in @fontsource/literata @fontsource/pt-serif @fontsource/merriweather @fontsource/inter; do
+            npm pack "$pkg" --silent || continue
+            tar -xzf *.tgz
+            cp package/files/*-cyrillic-400-normal.woff2 ../dist/fonts/ 2>/dev/null || true
+            cp package/files/*-latin-400-normal.woff2 ../dist/fonts/ 2>/dev/null || true
+            cp package/files/*-cyrillic-700-normal.woff2 ../dist/fonts/ 2>/dev/null || true
+            cp package/files/*-latin-700-normal.woff2 ../dist/fonts/ 2>/dev/null || true
+            rm -rf package *.tgz
+          done
+          cd .. && rm -rf tmp_assets
+
+      - name: Precache all fonts & auto-bump Service Worker version
+        working-directory: app
+        env:
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const fonts = fs.readdirSync("dist/fonts")
+              .filter(f => f.endsWith(".woff2"))
+              .map(f => `  \x27./fonts/${f}\x27`);
+            let sw = fs.readFileSync("dist/sw.js", "utf8");
+            const ver = (process.env.BUILD_SHA || "v1").slice(0, 7);
+            sw = sw.replace(/const CACHE_NAME = [^;]+;/, `const CACHE_NAME = \x27lumina-reader-${ver}\x27;`);
+            if (fonts.length) {
+              sw = sw.replace("];", `,\n${fonts.join(",\n")}\n];`);
+            }
+            fs.writeFileSync("dist/sw.js", sw);
+          '
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
