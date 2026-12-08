@@ -23,13 +23,14 @@ jobs:
       - name: Unpack project ZIP (require exactly one)
         run: |
           set -e
-          mapfile -t ZIP_FILES < <(find . -maxdepth 1 -type f -name '*.zip' -print)
-          if [ "${#ZIP_FILES[@]}" -ne 1 ]; then
-            echo "Expected exactly one project ZIP in repository root; found ${#ZIP_FILES[@]}."
-            printf '%s\\n' "${ZIP_FILES[@]}"
+          ZIP_COUNT=$(find . -maxdepth 1 -type f -name '*.zip' | wc -l)
+          if [ "$ZIP_COUNT" -ne 1 ]; then
+            echo "Expected exactly one project ZIP in repository root; found $ZIP_COUNT."
+            find . -maxdepth 1 -type f -name '*.zip' -print
             exit 1
           fi
-          unzip -o "${ZIP_FILES[0]}" -d app
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)
+          unzip -o "$ZIP_FILE" -d app
 
       - name: Fix EPUB parser temporary string lifetimes (if needed)
         run: |
@@ -41,11 +42,11 @@ jobs:
           replacements = [
               (
                   "let clean = strip_fragment(&percent_decode(&href));",
-                  "let decoded = percent_decode(&href);\\n                            let clean = strip_fragment(&decoded);",
+                  "let decoded = percent_decode(&href);\n                            let clean = strip_fragment(&decoded);",
               ),
               (
                   "let clean = strip_fragment(&percent_decode(&v));",
-                  "let decoded = percent_decode(&v);\\n                let clean = strip_fragment(&decoded);",
+                  "let decoded = percent_decode(&v);\n                let clean = strip_fragment(&decoded);",
               ),
           ]
           for before, after in replacements:
@@ -80,7 +81,7 @@ jobs:
         run: |
           set -e
           wasm-pack build --target web --release --no-opt --out-dir dist/pkg
-          wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --strip-debug \\
+          wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --strip-debug \
             dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.wasm
 
           cp -r web/* dist/
@@ -114,29 +115,29 @@ jobs:
             const fs = require("fs");
             const fonts = fs.readdirSync("dist/fonts")
               .filter(f => f.endsWith(".woff2"))
-              .map(f => `  \\x27./fonts/${f}\\x27`);
+              .map(f => "  \x27./fonts/" + f + "\x27");
 
             let sw = fs.readFileSync("dist/sw.js", "utf8");
             const ver = (process.env.BUILD_SHA || "v1").slice(0, 7);
             sw = sw.replace(
               /const CACHE_NAME = [^;]+;/,
-              `const CACHE_NAME = \\x27lumina-reader-${ver}\\x27;`
+              "const CACHE_NAME = \x27lumina-reader-" + ver + "\x27;"
             );
 
             if (fonts.length) {
-              const pattern = /(const PRECACHE_ASSETS\\s*=\\s*\\[)([\\s\\S]*?)(\\n\\];)/;
+              const pattern = /(const PRECACHE_ASSETS\s*=\s*\[)([\s\S]*?)(\n\];)/;
               const match = sw.match(pattern);
               if (!match) {
                 throw new Error("PRECACHE_ASSETS array not found in dist/sw.js");
               }
 
               const existing = match[2].trim();
-              const additions = fonts.join(",\\n");
+              const additions = fonts.join(",\n");
               const body = existing
-                ? `${match[2].replace(/\\s*$/, "")},\\n${additions}\\n`
-                : `\\n${additions}\\n`;
+                ? match[2].replace(/\s*$/, "") + ",\n" + additions + "\n"
+                : "\n" + additions + "\n";
 
-              sw = sw.replace(pattern, `${match[1]}${body}${match[3]}`);
+              sw = sw.replace(pattern, match[1] + body + match[3]);
             }
 
             fs.writeFileSync("dist/sw.js", sw);
