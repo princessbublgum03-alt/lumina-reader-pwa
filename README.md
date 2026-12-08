@@ -1,3 +1,13 @@
-# Lumina Reader PWA
+# Lumina Reader — Offline Rust/WASM PWA (v1.3)
 
-Project source for Lumina Reader PWA.
+Сверхбыстрая адаптивная офлайн-читалка на **Rust + WebAssembly** с многопоточным сканированием папок, управлением библиотекой, Bionic Reading и BeeLine Reader.
+
+## Возможности v1.3
+- **Автосканирование папок:** кнопка **«Папка»** рекурсивно сканирует выбранную папку и подпапки (File System Access API с запоминанием папок в `IndexedDB` и кнопкой **«Обновить папки»**, плюс fallback `webkitdirectory` для Safari/iOS/Firefox), автоматически пропускает дубликаты и показывает прогресс импорта.
+- **Управление и удаление:** быстрый поиск по названию/автору, фильтры по форматам, удаление одной кнопкой на карточке, режим **«Выбрать»** для массового удаления и кнопка **«Очистить всё»**.
+- **Максимальное быстродействие:** пул из до 4 Rust/WASM Web Workers для параллельного разбора книг, предзагрузка следующей главы в простое (`requestIdleCallback`), zero-copy `ArrayBuffer`, ленивый BeeLine через `IntersectionObserver`, разделённый `IndexedDB` и `wasm-opt -Oz`.
+- **Всеядный EPUB 2/3 + FB2 / PDF / DOCX / MOBI**, 8 тем, 8 офлайн-шрифтов и полная адаптивность от смартфонов до ультрашироких мониторов.
+
+## Деплой на GitHub Pages
+1. Загрузите содержимое архива в ветку `main` репозитория GitHub.
+2. В **Settings → Pages → Build and deployment → Source** выберите **GitHub Actions**.
