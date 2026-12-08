@@ -27,6 +27,30 @@ jobs:
           test -n "$ZIP_FILE"
           unzip -o "$ZIP_FILE" -d app
 
+      - name: Fix EPUB parser temporary string lifetimes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("app/src/parsers/epub.rs")
+          source = path.read_text()
+          replacements = [
+              (
+                  "let clean = strip_fragment(&percent_decode(&href));",
+                  "let decoded = percent_decode(&href);\n                            let clean = strip_fragment(&decoded);",
+              ),
+              (
+                  "let clean = strip_fragment(&percent_decode(&v));",
+                  "let decoded = percent_decode(&v);\n                let clean = strip_fragment(&decoded);",
+              ),
+          ]
+          for before, after in replacements:
+              count = source.count(before)
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one occurrence of {before!r}, found {count}")
+              source = source.replace(before, after)
+          path.write_text(source)
+          PY
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
