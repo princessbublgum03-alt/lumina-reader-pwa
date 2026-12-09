@@ -127,7 +127,7 @@ jobs:
               raise SystemExit("Expected CORE_ASSETS and FONT_ASSETS arrays in dist/sw.js")
 
           sw, count = re.subn(
-              r"const CACHE_NAME\\s*=\\s*[^;]+;",
+              r"const CACHE_NAME\s*=\s*[^;]+;",
               f'const CACHE_NAME = "lumina-reader-{version}";',
               sw,
               count=1,
@@ -135,11 +135,11 @@ jobs:
           if count != 1:
               raise SystemExit("Could not update CACHE_NAME")
 
-          block = re.search(r"const FONT_ASSETS\\s*=\\s*\\[(.*?)\\n\\];", sw, re.S)
+          block = re.search(r"const FONT_ASSETS\s*=\s*\[(.*?)\n\];", sw, re.S)
           if not block:
               raise SystemExit("FONT_ASSETS array could not be parsed")
 
-          fonts = re.findall(r"""["']\\./fonts/([^"']+)["']""", block.group(1))
+          fonts = re.findall(r"""["']\./fonts/([^"']+)["']""", block.group(1))
           if not fonts:
               raise SystemExit("No local font paths found in FONT_ASSETS")
 
