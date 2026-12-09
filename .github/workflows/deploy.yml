@@ -112,37 +112,44 @@ jobs:
         env:
           BUILD_SHA: ${{ github.sha }}
         run: |
-          node <<'NODE'
-          const fs = require("fs");
-          const path = "dist/sw.js";
-          let sw = fs.readFileSync(path, "utf8");
-          const ver = (process.env.BUILD_SHA || "v1").slice(0, 7);
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
 
-          if (!/const CACHE_NAME\\s*=\\s*[^;]+;/.test(sw)) {
-            throw new Error("CACHE_NAME declaration not found in dist/sw.js");
-          }
-          if (!/const CORE_ASSETS\\s*=\\s*\\[/.test(sw) ||
-              !/const FONT_ASSETS\\s*=\\s*\\[/.test(sw)) {
-            throw new Error("Expected CORE_ASSETS and FONT_ASSETS arrays in dist/sw.js");
-          }
+          path = Path("dist/sw.js")
+          sw = path.read_text()
+          version = os.environ.get("BUILD_SHA", "v1")[:7]
 
-          sw = sw.replace(
-            /const CACHE_NAME\\s*=\\s*[^;]+;/,
-            "const CACHE_NAME = \"lumina-reader-" + ver + "\";"
-          );
+          if "const CACHE_NAME" not in sw:
+              raise SystemExit("CACHE_NAME declaration not found in dist/sw.js")
+          if "const CORE_ASSETS" not in sw or "const FONT_ASSETS" not in sw:
+              raise SystemExit("Expected CORE_ASSETS and FONT_ASSETS arrays in dist/sw.js")
 
-          const fontBlock = sw.match(/const FONT_ASSETS\\s*=\\s*\\[([\\s\\S]*?)\\n\\];/);
-          if (!fontBlock) throw new Error("FONT_ASSETS array could not be parsed");
-          const referencedFonts = [...fontBlock[1].matchAll(/["']\\.\\/fonts\\/([^"']+)["']/g)]
-            .map(match => match[1]);
-          const missingFonts = referencedFonts.filter(font => !fs.existsSync("dist/fonts/" + font));
-          if (missingFonts.length) {
-            throw new Error("Missing offline fonts: " + missingFonts.join(", "));
-          }
+          sw, count = re.subn(
+              r"const CACHE_NAME\\s*=\\s*[^;]+;",
+              f'const CACHE_NAME = "lumina-reader-{version}";',
+              sw,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Could not update CACHE_NAME")
 
-          fs.writeFileSync(path, sw);
-          console.log("Updated cache version and verified " + referencedFonts.length + " offline fonts.");
-          NODE
+          block = re.search(r"const FONT_ASSETS\\s*=\\s*\\[(.*?)\\n\\];", sw, re.S)
+          if not block:
+              raise SystemExit("FONT_ASSETS array could not be parsed")
+
+          fonts = re.findall(r"""["']\\./fonts/([^"']+)["']""", block.group(1))
+          if not fonts:
+              raise SystemExit("No local font paths found in FONT_ASSETS")
+
+          missing = [font for font in fonts if not (Path("dist/fonts") / font).is_file()]
+          if missing:
+              raise SystemExit("Missing offline fonts: " + ", ".join(missing))
+
+          path.write_text(sw)
+          print(f"Updated cache version and verified {len(fonts)} offline fonts.")
+          PY
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
