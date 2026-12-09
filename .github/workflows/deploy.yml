@@ -112,37 +112,37 @@ jobs:
         env:
           BUILD_SHA: ${{ github.sha }}
         run: |
-          node -e '
-            const fs = require("fs");
-            const path = "dist/sw.js";
-            let sw = fs.readFileSync(path, "utf8");
-            const ver = (process.env.BUILD_SHA || "v1").slice(0, 7);
+          node <<'NODE'
+          const fs = require("fs");
+          const path = "dist/sw.js";
+          let sw = fs.readFileSync(path, "utf8");
+          const ver = (process.env.BUILD_SHA || "v1").slice(0, 7);
 
-            if (!/const CACHE_NAME\s*=\s*[^;]+;/.test(sw)) {
-              throw new Error("CACHE_NAME declaration not found in dist/sw.js");
-            }
-            if (!/const CORE_ASSETS\s*=\s*\[/.test(sw) ||
-                !/const FONT_ASSETS\s*=\s*\[/.test(sw)) {
-              throw new Error("Expected CORE_ASSETS and FONT_ASSETS arrays in dist/sw.js");
-            }
+          if (!/const CACHE_NAME\\s*=\\s*[^;]+;/.test(sw)) {
+            throw new Error("CACHE_NAME declaration not found in dist/sw.js");
+          }
+          if (!/const CORE_ASSETS\\s*=\\s*\\[/.test(sw) ||
+              !/const FONT_ASSETS\\s*=\\s*\\[/.test(sw)) {
+            throw new Error("Expected CORE_ASSETS and FONT_ASSETS arrays in dist/sw.js");
+          }
 
-            sw = sw.replace(
-              /const CACHE_NAME\s*=\s*[^;]+;/,
-              "const CACHE_NAME = 'lumina-reader-" + ver + "';"
-            );
+          sw = sw.replace(
+            /const CACHE_NAME\\s*=\\s*[^;]+;/,
+            "const CACHE_NAME = \"lumina-reader-" + ver + "\";"
+          );
 
-            const fontBlock = sw.match(/const FONT_ASSETS\s*=\s*\[([\s\S]*?)\n\];/);
-            if (!fontBlock) throw new Error("FONT_ASSETS array could not be parsed");
-            const referencedFonts = [...fontBlock[1].matchAll(/['"]\.\/fonts\/([^'"]+)['"]/g)]
-              .map(match => match[1]);
-            const missingFonts = referencedFonts.filter(font => !fs.existsSync("dist/fonts/" + font));
-            if (missingFonts.length) {
-              throw new Error("Missing offline fonts: " + missingFonts.join(", "));
-            }
+          const fontBlock = sw.match(/const FONT_ASSETS\\s*=\\s*\\[([\\s\\S]*?)\\n\\];/);
+          if (!fontBlock) throw new Error("FONT_ASSETS array could not be parsed");
+          const referencedFonts = [...fontBlock[1].matchAll(/["']\\.\\/fonts\\/([^"']+)["']/g)]
+            .map(match => match[1]);
+          const missingFonts = referencedFonts.filter(font => !fs.existsSync("dist/fonts/" + font));
+          if (missingFonts.length) {
+            throw new Error("Missing offline fonts: " + missingFonts.join(", "));
+          }
 
-            fs.writeFileSync(path, sw);
-            console.log("Updated cache version and verified " + referencedFonts.length + " offline fonts.");
-          '
+          fs.writeFileSync(path, sw);
+          console.log("Updated cache version and verified " + referencedFonts.length + " offline fonts.");
+          NODE
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
