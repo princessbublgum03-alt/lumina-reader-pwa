@@ -1,4 +1,4 @@
-name: Build & Deploy Lumina Reader (Optimized)
+name: Build Rust WASM PWA & Deploy to GitHub Pages
 
 on:
   push:
@@ -18,85 +18,49 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Unpack project ZIP (require exactly one)
-        run: |
-          set -e
-          ZIP_COUNT=$(find . -maxdepth 1 -type f -name '*.zip' | wc -l)
-          if [ "$ZIP_COUNT" -ne 1 ]; then
-            echo "Expected exactly one project ZIP in repository root; found $ZIP_COUNT."
-            find . -maxdepth 1 -type f -name '*.zip' -print
-            exit 1
-          fi
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' -print -quit)
-          unzip -o "$ZIP_FILE" -d app
-
-      - name: Fix EPUB parser temporary string lifetimes (if needed)
-        run: |
-          set -e
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("app/src/parsers/epub.rs")
-          source = path.read_text()
-          replacements = [
-              (
-                  "let clean = strip_fragment(&percent_decode(&href));",
-                  "let decoded = percent_decode(&href);\n                            let clean = strip_fragment(&decoded);",
-              ),
-              (
-                  "let clean = strip_fragment(&percent_decode(&v));",
-                  "let decoded = percent_decode(&v);\n                let clean = strip_fragment(&decoded);",
-              ),
-          ]
-          for before, after in replacements:
-              count = source.count(before)
-              if count == 1:
-                  source = source.replace(before, after)
-              elif count == 0 and after in source:
-                  print("EPUB lifetime fix already present; skipping.")
-              else:
-                  raise SystemExit(
-                      f"Unexpected EPUB parser source: {before!r} occurs {count} times"
-                  )
-          path.write_text(source)
-          PY
-
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Cache Cargo registry & build
+      - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "app -> target"
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack --version 0.13.1 --locked --force
+        uses: jetli/wasm-pack-action@v0.4.0
 
       - name: Install Binaryen (wasm-opt)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq binaryen
 
-      - name: Build & optimize Rust WASM + PWA assets
-        working-directory: app
+      - name: Compile Rust engine to WebAssembly
+        run: wasm-pack build --target web --release --no-opt --out-dir dist/pkg
+
+      - name: Optimize WebAssembly binary
         run: |
-          set -e
-          wasm-pack build --target web --release --no-opt --out-dir dist/pkg
           wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --strip-debug \
             dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.wasm
 
+      - name: Assemble PWA static files
+        run: |
           cp -r web/* dist/
           rm -f dist/pkg/.gitignore dist/pkg/package.json dist/pkg/README.md
           touch dist/.nojekyll
 
+      - name: Bundle PDF.js & Offline Book Fonts
+        run: |
           mkdir -p dist/vendor dist/fonts tmp_assets
           cd tmp_assets
-          npm pack pdfjs-dist@4.8.69 --silent && tar -xzf pdfjs-dist-*.tgz
+
+          npm pack pdfjs-dist@4.8.69 --silent
+          tar -xzf pdfjs-dist-*.tgz
           cp package/build/pdf.min.mjs ../dist/vendor/pdf.min.mjs
           cp package/build/pdf.worker.min.mjs ../dist/vendor/pdf.worker.min.mjs
           rm -rf package pdfjs-dist-*.tgz
 
-          for pkg in @fontsource/literata @fontsource/pt-serif @fontsource/merriweather @fontsource/inter @fontsource/lora @fontsource/eb-garamond @fontsource/ibm-plex-serif @fontsource/nunito; do
+          for pkg in @fontsource/literata @fontsource/pt-serif @fontsource/merriweather @fontsource/inter @fontsource/lora @fontsource/eb-garamond @fontsource/ibm-plex-serif @fontsource/nunito @fontsource/lexend @fontsource/atkinson-hyperlegible @fontsource/ibm-plex-sans @fontsource/pt-sans @fontsource/rubik; do
             npm pack "$pkg" --silent || continue
             tar -xzf *.tgz
             cp package/files/*-cyrillic-400-normal.woff2 ../dist/fonts/ 2>/dev/null || true
@@ -105,56 +69,20 @@ jobs:
             cp package/files/*-latin-700-normal.woff2 ../dist/fonts/ 2>/dev/null || true
             rm -rf package *.tgz
           done
-          cd .. && rm -rf tmp_assets
 
-      - name: Update Service Worker cache version
-        working-directory: app
-        env:
-          BUILD_SHA: ${{ github.sha }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
+          cd ..
+          rm -rf tmp_assets
+          FONT_COUNT=$(ls -1 dist/fonts/*.woff2 2>/dev/null | wc -l)
+          echo "Bundled offline fonts: $FONT_COUNT"
+          test "$FONT_COUNT" -ge 16
 
-          path = Path("dist/sw.js")
-          sw = path.read_text()
-          version = os.environ.get("BUILD_SHA", "v1")[:7]
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
 
-          if "const CACHE_NAME" not in sw:
-              raise SystemExit("CACHE_NAME declaration not found in dist/sw.js")
-          if "const CORE_ASSETS" not in sw or "const FONT_ASSETS" not in sw:
-              raise SystemExit("Expected CORE_ASSETS and FONT_ASSETS arrays in dist/sw.js")
-
-          sw, count = re.subn(
-              r"const CACHE_NAME\s*=\s*[^;]+;",
-              f'const CACHE_NAME = "lumina-reader-{version}";',
-              sw,
-              count=1,
-          )
-          if count != 1:
-              raise SystemExit("Could not update CACHE_NAME")
-
-          block = re.search(r"const FONT_ASSETS\s*=\s*\[(.*?)\n\];", sw, re.S)
-          if not block:
-              raise SystemExit("FONT_ASSETS array could not be parsed")
-
-          fonts = re.findall(r"""["']\./fonts/([^"']+)["']""", block.group(1))
-          if not fonts:
-              raise SystemExit("No local font paths found in FONT_ASSETS")
-
-          missing = [font for font in fonts if not (Path("dist/fonts") / font).is_file()]
-          if missing:
-              raise SystemExit("Missing offline fonts: " + ", ".join(missing))
-
-          path.write_text(sw)
-          print(f"Updated cache version and verified {len(fonts)} offline fonts.")
-          PY
-
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: app/dist
+          path: dist
 
   deploy:
     environment:
@@ -163,5 +91,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - id: deployment
+      - name: Deploy to GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4

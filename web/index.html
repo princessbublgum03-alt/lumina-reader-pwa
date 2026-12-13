@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#FBFBFD" id="meta-theme-color" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self';" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" id="meta-apple-status" />
+  <meta name="description" content="Адаптивная офлайн PWA-читалка на Rust/WASM: EPUB, DOCX, PDF, MOBI, FB2, Bionic Reading и BeeLine Reader." />
+  <title>Lumina Reader</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="preload" href="./pkg/lumina_reader_bg.wasm" as="fetch" crossorigin />
+  <link rel="modulepreload" href="./app.js" />
+  <link rel="modulepreload" href="./storage.js" />
+  <link rel="stylesheet" href="./fonts.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Optical Brightness & Warm Night Light Overlays (pointer-events: none) -->
+  <div id="dim-overlay" class="optical-overlay dim-overlay" aria-hidden="true"></div>
+  <div id="warm-overlay" class="optical-overlay warm-overlay" aria-hidden="true"></div>
+  <div id="paper-grain-overlay" class="optical-overlay paper-grain-overlay hidden" aria-hidden="true"></div>
+
+  <!-- LIBRARY VIEW -->
+  <div id="library-view" class="view active">
+    <header class="glass-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M2 6.5A2.5 2.5 0 0 1 4.5 4H10a2 2 0 0 1 2 2v14a1.5 1.5 0 0 0-1.5-1.5H4.5A2.5 2.5 0 0 1 2 16V6.5Z"/>
+              <path d="M22 6.5A2.5 2.5 0 0 0 19.5 4H14a2 2 0 0 0-2 2v14a1.5 1.5 0 0 1 1.5-1.5h6A2.5 2.5 0 0 0 22 16V6.5Z"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>Lumina</h1>
+            <span class="subtitle" id="engine-status">Загрузка Rust/WASM…</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span class="offline-pill" id="offline-pill" title="Работает полностью офлайн">Офлайн готов</span>
+          <button id="btn-open-sparks" class="secondary-pill-btn sparks-pill-btn" title="Личная лента сохранённых цитат и инсайтов">
+            <span>🔥</span>
+            <span class="btn-label">Искры</span>
+          </button>
+          <button id="btn-open-notes" class="secondary-pill-btn" title="Заметки и карточки (Obsidian + Anki)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Z"/><path d="M14 3v5h5M8 13h8M8 17h5"/></svg>
+            <span class="btn-label">Заметки</span>
+            <span id="due-cards-badge" class="due-badge hidden">0</span>
+          </button>
+          <button id="btn-scan-folder" class="secondary-pill-btn" title="Сканировать папку с книгами">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+            </svg>
+            <span class="btn-label">Папка</span>
+          </button>
+          <label class="primary-pill-btn" for="file-input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            <span class="btn-label">Книги</span>
+          </label>
+          <input id="file-input" type="file" accept=".epub,.docx,.pdf,.mobi,.prc,.azw,.fb2,.zip,.txt" multiple hidden />
+          <input id="folder-input-fallback" type="file" webkitdirectory directory multiple hidden />
+        </div>
+      </div>
+    </header>
+
+    <main class="library-main">
+      <!-- Live Scan / Import Progress Bar -->
+      <div id="import-progress" class="import-progress hidden">
+        <div class="import-progress-top">
+          <span id="import-progress-text">Сканирование папки…</span>
+          <button id="btn-cancel-import" class="mini-text-btn">Отмена</button>
+        </div>
+        <div class="import-bar"><div id="import-bar-fill" class="import-bar-fill"></div></div>
+      </div>
+
+      <!-- Linked Folders Strip -->
+      <div id="linked-folders-bar" class="linked-folders-bar hidden">
+        <div class="linked-folders-list" id="linked-folders-list"></div>
+        <button id="btn-rescan-all" class="mini-pill-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+          <span>Обновить папки</span>
+        </button>
+      </div>
+
+      <!-- Continue Reading Hero Card -->
+      <section id="continue-card" class="continue-card hidden"></section>
+
+      <section id="drop-zone" class="drop-zone" tabindex="0">
+        <div class="drop-zone-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 16V4m0 0-4 4m4-4 4 4"/>
+            <path d="M20 16.5v1.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5"/>
+          </svg>
+        </div>
+        <h2>Перетащите книги или выберите папку для автоимпорта</h2>
+        <p>EPUB 2/3 · FB2 / FB2.ZIP · PDF · DOCX · MOBI — многопоточный разбор на Rust WebAssembly</p>
+        <div class="format-chips">
+          <span>EPUB</span><span>FB2</span><span>PDF</span><span>DOCX</span><span>MOBI</span>
+        </div>
+      </section>
+
+      <section class="shelf-section">
+        <div class="shelf-toolbar">
+          <div class="shelf-title-row">
+            <div class="shelf-title-left">
+              <h3>Библиотека</h3>
+              <span id="book-count" class="muted">0 книг</span>
+              <span id="daily-streak-pill" class="streak-pill hidden">🔥 0 сл.</span>
+            </div>
+            <div class="view-switch" id="shelf-view-switch" title="Вид библиотеки">
+              <button data-view="grid" class="active" aria-label="Сетка">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              </button>
+              <button data-view="list" aria-label="Список">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="shelf-controls">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="search-input" type="search" placeholder="Поиск по названию или автору…" autocomplete="off" />
+            </div>
+
+            <div class="filter-pills" id="format-filter-group">
+              <button data-fmt="ALL" class="active">Все</button>
+              <button data-fmt="EPUB">EPUB</button>
+              <button data-fmt="FB2">FB2</button>
+              <button data-fmt="PDF">PDF</button>
+              <button data-fmt="DOCX">DOCX</button>
+              <button data-fmt="MOBI">MOBI</button>
+            </div>
+
+            <div class="manage-actions">
+              <select id="sort-select" class="sort-select" aria-label="Сортировка книг" title="Сортировка">
+                <option value="recent">Недавние</option>
+                <option value="title">По названию</option>
+                <option value="author">По автору</option>
+                <option value="progress">По прогрессу</option>
+              </select>
+              <button id="btn-toggle-select" class="mini-pill-btn">Выбрать</button>
+              <button id="btn-delete-selected" class="danger-pill-btn hidden">Удалить (<span id="selected-count">0</span>)</button>
+              <button id="btn-clear-library" class="mini-text-btn danger-text hidden">Очистить всё</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="book-grid" class="book-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- READER VIEW -->
+  <div id="reader-view" class="view">
+    <header id="reader-topbar" class="reader-bar reader-topbar">
+      <div class="bar-left">
+        <button id="btn-back" class="icon-btn" title="К библиотеке" aria-label="К библиотеке">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <button id="btn-book-search" class="icon-btn" title="Поиск по книге (F)" aria-label="Поиск">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <button id="btn-add-bookmark" class="icon-btn" title="Закладка (M)" aria-label="Закладка">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1Z"/></svg>
+        </button>
+        <button id="btn-toc" class="icon-btn" title="Оглавление и закладки (T)" aria-label="Оглавление">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+      </div>
+
+      <div class="bar-center">
+        <div id="reader-book-title" class="bar-title">Название книги</div>
+        <div id="reader-chapter-title" class="bar-subtitle">Глава 1</div>
+      </div>
+
+      <div class="bar-right">
+        <div id="pdf-mode-switch" class="segmented-mini hidden" title="Режим PDF">
+          <button id="btn-pdf-canvas" class="active">Стр.</button>
+          <button id="btn-pdf-reflow">Текст</button>
+        </div>
+        <button id="btn-quick-swipe" class="mode-chip swipe-chip" title="Магнитная Свайп-лента (F)">🔥<span class="chip-rest">Лента</span></button>
+        <button id="btn-quick-focus" class="mode-chip focus-chip" title="Режим сложной книги / СДВГ (G)">🧠<span class="chip-rest">Фокус</span></button>
+        <button id="btn-quick-bionic" class="mode-chip" title="Bionic Reading (B)">
+          <strong>Bi</strong><span class="chip-rest">onic</span>
+        </button>
+        <button id="btn-quick-rsvp" class="mode-chip" title="RSVP Фокус-чтение (R)">⚡<span class="chip-rest">RSVP</span></button>
+        <button id="btn-quick-beeline" class="mode-chip" title="BeeLine Reading (L)">
+          <span class="beeline-dot"></span><span class="chip-rest">BeeLine</span>
+        </button>
+        <button id="btn-settings" class="icon-btn" title="Настройки чтения" aria-label="Настройки чтения">
+          <span class="aa-label">Aa</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Silent Flow-State Momentum Aura Bar (warms up with uninterrupted focus) -->
+    <div id="flow-aura-bar" class="flow-aura-bar hidden" data-heat="0" aria-hidden="true">
+      <div id="flow-aura-fill" class="flow-aura-fill"></div>
+    </div>
+    <div id="flow-aura-pill" class="flow-aura-pill hidden" title="Непрерывный поток чтения">
+      <span class="flow-dot"></span>
+      <span id="flow-aura-text">Поток · 0:00</span>
+    </div>
+
+    <!-- Sensory Cinema Ambient Vignette -->
+    <div id="cinema-vignette" class="cinema-vignette hidden" aria-hidden="true"></div>
+
+    <!-- Zero-Friction Re-Entry Context Card -->
+    <div id="reentry-card" class="reentry-card hidden" role="region" aria-label="Контекст возвращения">
+      <div class="reentry-top">
+        <span class="reentry-kicker">✨ На чём ты остановился</span>
+        <button id="btn-reentry-close" class="icon-btn" style="width:26px;height:26px;" aria-label="Закрыть">✕</button>
+      </div>
+      <p id="reentry-quote" class="reentry-quote"></p>
+      <div class="reentry-actions">
+        <button id="btn-reentry-swipe" class="primary-pill-btn" style="min-height:32px;padding:4px 12px;font-size:12px;">🔥 В ленту</button>
+        <button id="btn-reentry-ok" class="secondary-pill-btn" style="min-height:32px;padding:4px 12px;font-size:12px;">Продолжить чтение</button>
+      </div>
+    </div>
+
+    <main id="reader-scroll" class="reader-scroll">
+      <div id="chapter-density-bar" class="chapter-density-bar hidden"></div>
+      <article id="reader-content" class="reader-content"></article>
+      <div id="pdf-canvas-container" class="pdf-canvas-container hidden"></div>
+    </main>
+
+    <!-- Ultra-subtle 2px distraction-free micro progress bar -->
+    <div id="micro-progress" class="micro-progress" aria-hidden="true">
+      <div id="micro-progress-fill" class="micro-progress-fill"></div>
+      <div id="ghost-pacer-dot" class="ghost-pacer-dot hidden" title="Твой лучший темп"></div>
+    </div>
+
+    <footer id="reader-bottombar" class="reader-bar reader-bottombar">
+      <button id="btn-prev-chapter" class="pill-nav-btn" aria-label="Предыдущая глава">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+        <span class="nav-label">Назад</span>
+      </button>
+      <div class="progress-wrap">
+        <input id="chapter-slider" type="range" min="0" max="0" value="0" aria-label="Навигация по главам" />
+        <span id="reader-progress-text" class="progress-text">1 / 1</span>
+      </div>
+      <button id="btn-next-chapter" class="pill-nav-btn" aria-label="Следующая глава">
+        <span class="nav-label">Далее</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </footer>
+
+    <!-- Quick Selection Popover (Bookmark / Note / Copy) -->
+    <div id="selection-popover" class="selection-popover hidden" role="toolbar" aria-label="Действия с выделенным текстом">
+      <button id="btn-sel-fire" type="button" title="Сильная мысль (мгновенно в заметки)">🔥 Сильно</button>
+      <button id="btn-sel-spark" type="button" title="Спорный тезис (в заметки)">⚡ Спорно</button>
+      <button id="btn-sel-bookmark" type="button" title="Сохранить закладку">🔖 Метка</button>
+      <button id="btn-sel-note" type="button" title="Отправить в заметки">📝 Заметка</button>
+      <button id="btn-sel-search" type="button" title="Найти термин в этой книге">🔍 В книге</button>
+      <button id="btn-sel-copy" type="button" title="Скопировать текст">📋</button>
+    </div>
+
+    <!-- Guided Spotlight Tunnel Pacer (▲ 3/24 ▼) -->
+    <div id="tunnel-pacer" class="tunnel-pacer hidden" role="group" aria-label="Навигация по абзацам">
+      <button id="btn-tunnel-prev" type="button" title="Предыдущий абзац (↑ / K)" aria-label="Предыдущий абзац">▲</button>
+      <span id="tunnel-counter" class="tunnel-counter">1 / 1</span>
+      <button id="btn-tunnel-next" type="button" title="Следующий абзац (↓ / J)" aria-label="Следующий абзац">▼</button>
+    </div>
+
+    <!-- Anti-Zone-Out Active Recall Checkpoint Card -->
+    <div id="checkpoint-card" class="checkpoint-card hidden" role="dialog" aria-label="Чекпоинт понимания">
+      <div class="checkpoint-top">
+        <span id="checkpoint-title" class="checkpoint-title">🎯 Стоп-кадр (25% главы)</span>
+        <button id="btn-checkpoint-skip" class="icon-btn" style="width:28px;height:28px;" aria-label="Закрыть">✕</button>
+      </div>
+      <p class="checkpoint-prompt">Чтобы мозг не «залипал»: какая главная мысль в прочитанном фрагменте?</p>
+      <div class="checkpoint-input-row">
+        <input id="checkpoint-input" type="text" placeholder="1 короткая фраза (необязательно)…" autocomplete="off" />
+      </div>
+      <div class="checkpoint-actions">
+        <button id="btn-checkpoint-save" class="primary-pill-btn" style="min-height:34px;padding:5px 12px;font-size:12.5px;">📝 В заметку</button>
+        <button id="btn-checkpoint-ok" class="secondary-pill-btn" style="min-height:34px;padding:5px 12px;font-size:12.5px;">✓ Понял, дальше</button>
+      </div>
+    </div>
+
+    <!-- Active Search Highlight Pill -->
+    <button id="search-clear-pill" class="search-clear-pill hidden" type="button" title="Сбросить подсветку поиска">
+      <span id="search-clear-text">Найдено: 0</span>
+      <span>✕</span>
+    </button>
+
+    <!-- TOC & BOOKMARKS DRAWER -->
+    <aside id="toc-drawer" class="drawer" aria-hidden="true">
+      <div class="drawer-header">
+        <div class="segmented-mini" id="drawer-tab-group" style="flex:1;margin-right:8px;">
+          <button data-tab="toc" class="active">Оглавление</button>
+          <button data-tab="bookmarks">Закладки</button>
+        </div>
+        <button id="btn-close-toc" class="icon-btn" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <nav id="toc-list" class="toc-list"></nav>
+      <div id="bookmarks-panel" class="bookmarks-panel hidden">
+        <div class="bookmarks-actions">
+          <button id="btn-bm-add-now" class="mini-pill-btn">+ Закладка</button>
+          <button id="btn-send-to-note" class="mini-pill-btn">📝 В заметку</button>
+          <button id="btn-bm-export-md" class="mini-text-btn">Экспорт .md</button>
+        </div>
+        <div id="bookmarks-list" class="toc-list"></div>
+      </div>
+    </aside>
+
+    <!-- IN-BOOK RUST/WASM SEARCH MODAL -->
+    <div id="search-modal" class="rsvp-modal hidden" role="dialog" aria-modal="true" aria-label="Поиск по книге">
+      <div class="rsvp-card search-card">
+        <div class="rsvp-header">
+          <span class="rsvp-title">Поиск по книге (Rust/WASM)</span>
+          <button id="btn-close-search" class="icon-btn" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="search-modal-bar">
+          <input id="book-search-input" type="search" placeholder="Введите слово или фразу…" />
+          <button id="btn-run-book-search" class="primary-pill-btn">Найти</button>
+        </div>
+        <div id="book-search-status" class="muted"></div>
+        <div id="book-search-results" class="search-results-list"></div>
+      </div>
+    </div>
+
+    <!-- TYPOGRAPHY & READING MODES SHEET -->
+    <aside id="settings-sheet" class="settings-sheet" aria-hidden="true">
+      <div class="sheet-handle" id="sheet-drag-handle" aria-hidden="true"></div>
+      <div class="sheet-header" id="sheet-header">
+        <h3>Оформление и чтение</h3>
+        <button id="btn-close-settings" class="icon-btn" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="sheet-body">
+        <!-- 1-Tap ADHD Focus Presets -->
+        <div class="control-group optical-box adhd-presets-box">
+          <div class="row-between">
+            <label class="feature-title">Режимы фокуса (СДВГ в 1 клик)</label>
+            <span class="val-badge" id="active-preset-badge">Свой</span>
+          </div>
+          <div class="adhd-presets-grid" id="adhd-preset-group">
+            <button data-preset="trance" class="preset-btn preset-hero"><strong>🔥 Магнитный транс</strong><small>AMOLED · Интрига (Blur) · Бархат 40Hz · Якоря · Тактильный звук</small></button>
+            <button data-preset="deep" class="preset-btn"><strong>🧠 Сложный текст</strong><small>Якоря · Чанки · Туннель</small></button>
+            <button data-preset="flow" class="preset-btn"><strong>⚡ Турбо-поток</strong><small>BeeLine · Bionic · Линейка</small></button>
+            <button data-preset="night" class="preset-btn"><strong>🌙 Антистресс</strong><small>AMOLED · Тёплый · Туннель</small></button>
+            <button data-preset="classic" class="preset-btn"><strong>📖 Классика</strong><small>Чистая книга без эффектов</small></button>
+          </div>
+        </div>
+
+        <!-- Brightness & Warm Night Light -->
+        <div class="control-group optical-box">
+          <div class="row-between">
+            <label>Яркость экрана</label>
+            <span id="val-brightness" class="val-badge">100%</span>
+          </div>
+          <input id="range-brightness" type="range" min="40" max="100" step="2" value="100" />
+          <div class="row-between" style="margin-top:4px;">
+            <label>Тёплый ночной фильтр</label>
+            <span id="val-warmth" class="val-badge">0%</span>
+          </div>
+          <input id="range-warmth" type="range" min="0" max="60" step="2" value="0" />
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <label>Тема (9 стилей)</label>
+            <label class="inline-check">
+              <input type="checkbox" id="toggle-auto-theme" />
+              <span>Авто (День/Ночь)</span>
+            </label>
+          </div>
+          <div class="theme-grid">
+            <button class="theme-swatch" data-theme="paper">Бумага</button>
+            <button class="theme-swatch" data-theme="sepia">Сепия</button>
+            <button class="theme-swatch" data-theme="parchment">Пергамент</button>
+            <button class="theme-swatch" data-theme="eink">E-Ink</button>
+            <button class="theme-swatch" data-theme="forest">Лес</button>
+            <button class="theme-swatch" data-theme="slate">Тёмная</button>
+            <button class="theme-swatch" data-theme="nord">Норд</button>
+            <button class="theme-swatch" data-theme="amoled">AMOLED</button>
+            <button class="theme-swatch theme-custom-btn" data-theme="custom">Своя</button>
+          </div>
+          <div id="custom-theme-pickers" class="custom-theme-row hidden">
+            <label class="color-pill">
+              <span>Фон</span>
+              <input type="color" id="picker-custom-bg" value="#FAF7F0" />
+            </label>
+            <label class="color-pill">
+              <span>Текст</span>
+              <input type="color" id="picker-custom-text" value="#24211D" />
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <label>Акцент Material You</label>
+            <label class="inline-check">
+              <input type="checkbox" id="toggle-paper-grain" />
+              <span>Текстура бумаги</span>
+            </label>
+          </div>
+          <div class="accent-dots" id="accent-color-group">
+            <button data-accent="blue" style="--dot:#0071E3" title="Синий" class="active"></button>
+            <button data-accent="violet" style="--dot:#7C3AED" title="Фиолетовый"></button>
+            <button data-accent="emerald" style="--dot:#0D9488" title="Изумрудный"></button>
+            <button data-accent="amber" style="--dot:#D97706" title="Янтарный"></button>
+            <button data-accent="coral" style="--dot:#E11D48" title="Коралловый"></button>
+            <button data-accent="graphite" style="--dot:#475569" title="Графит"></button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>Шрифт (16 гарнитур · СДВГ + Книжные)</label>
+          <div class="font-grid" id="font-family-group">
+            <button data-font="plexsans">Plex Sans ★</button>
+            <button data-font="atkinson">Atkinson ★</button>
+            <button data-font="lexend">Lexend ★</button>
+            <button data-font="ptsans">PT Sans ★</button>
+            <button data-font="rubik">Rubik</button>
+            <button data-font="dyslexic">Чёткий+</button>
+            <button data-font="literata">Literata</button>
+            <button data-font="lora">Lora</button>
+            <button data-font="garamond">EB Garamond</button>
+            <button data-font="ptserif">PT Serif</button>
+            <button data-font="plexserif">Plex Serif</button>
+            <button data-font="merriweather">Merriweather</button>
+            <button data-font="inter">Inter</button>
+            <button data-font="nunito">Nunito</button>
+            <button data-font="georgia">Georgia</button>
+            <button data-font="mono">Mono</button>
+          </div>
+        </div>
+
+        <div class="control-group two-col-controls">
+          <div>
+            <label>Выравнивание</label>
+            <div class="segmented-mini" id="align-group">
+              <button data-align="left" class="active">Лево</button>
+              <button data-align="justify">По ширине</button>
+            </div>
+          </div>
+          <div class="desktop-only-control">
+            <label>Разворот</label>
+            <div class="segmented-mini" id="columns-group">
+              <button data-cols="1" class="active">1 кол.</button>
+              <button data-cols="2">2 кол.</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <label>Размер шрифта</label>
+            <div class="stepper-row">
+              <button id="btn-font-dec" class="stepper-btn" aria-label="Уменьшить шрифт">A−</button>
+              <span id="val-font-size" class="val-badge">19px</span>
+              <button id="btn-font-inc" class="stepper-btn" aria-label="Увеличить шрифт">A+</button>
+            </div>
+          </div>
+          <input id="range-font-size" type="range" min="13" max="34" step="1" value="19" />
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <label>Межстрочный интервал</label>
+            <span id="val-line-height" class="val-badge">1.72</span>
+          </div>
+          <input id="range-line-height" type="range" min="1.25" max="2.3" step="0.05" value="1.72" />
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <label>Ширина текста</label>
+            <span id="val-max-width" class="val-badge">720px</span>
+          </div>
+          <input id="range-max-width" type="range" min="480" max="1280" step="20" value="720" />
+        </div>
+
+        <div class="control-group two-col-controls">
+          <div>
+            <div class="row-between">
+              <label>Воздух абзацев</label>
+              <span id="val-para-gap" class="val-badge">1.05em</span>
+            </div>
+            <input id="range-para-gap" type="range" min="0.6" max="2.2" step="0.15" value="1.05" />
+          </div>
+          <div>
+            <div class="row-between">
+              <label>Межбуквенный</label>
+              <span id="val-letter-sp" class="val-badge">0px</span>
+            </div>
+            <input id="range-letter-sp" type="range" min="0" max="2.4" step="0.2" value="0" />
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <label>Межсловный интервал (анти-скученность)</label>
+            <span id="val-word-sp" class="val-badge">0.00em</span>
+          </div>
+          <input id="range-word-sp" type="range" min="0" max="0.30" step="0.02" value="0" />
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- Tap Zones & Auto-Hide Chrome -->
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Зоны нажатия и автоскрытие</label>
+              <p class="hint">Тап слева/справа листает, по центру — скрывает панели</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-tapzones" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Bionic Reading</label>
+              <p class="hint">Выделяет начало слов для ускорения фиксации взгляда</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-bionic" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div id="bionic-options" class="sub-options">
+            <div class="row-between">
+              <span class="sub-label">Фиксация (жирность)</span>
+              <span id="val-bionic-fixation" class="val-badge">45%</span>
+            </div>
+            <input id="range-bionic-fixation" type="range" min="30" max="65" step="5" value="45" />
+            <div class="row-between" style="margin-top:8px;">
+              <span class="sub-label">Саккады (шаг)</span>
+              <div class="segmented-mini" id="bionic-saccade-group">
+                <button data-saccade="1" class="active">Каждое</button>
+                <button data-saccade="2">Через 1</button>
+                <button data-saccade="3">Через 2</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">BeeLine Reading</label>
+              <p class="hint">Плавный цветовой градиент строк для непрерывного ведения взгляда</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-beeline" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div id="beeline-options" class="sub-options">
+            <div class="palette-grid" id="beeline-palette-group">
+              <button data-palette="classic" class="palette-chip active">
+                <span class="swatch-bar" style="background:linear-gradient(90deg,#1a56db,#1c1e23,#b91c1c)"></span>
+                Классика
+              </button>
+              <button data-palette="bright" class="palette-chip">
+                <span class="swatch-bar" style="background:linear-gradient(90deg,#0066ff,#1c1e23,#d9006c)"></span>
+                Яркая
+              </button>
+              <button data-palette="ocean" class="palette-chip">
+                <span class="swatch-bar" style="background:linear-gradient(90deg,#026aa7,#1c1e23,#0d9488)"></span>
+                Океан
+              </button>
+              <button data-palette="sunset" class="palette-chip">
+                <span class="swatch-bar" style="background:linear-gradient(90deg,#c2410c,#1c1e23,#7e22ce)"></span>
+                Закат
+              </button>
+              <button data-palette="night" class="palette-chip">
+                <span class="swatch-bar" style="background:linear-gradient(90deg,#818cf8,#e6e8ee,#2dd4bf)"></span>
+                Ночь
+              </button>
+              <button data-palette="grayscale" class="palette-chip">
+                <span class="swatch-bar" style="background:linear-gradient(90deg,#64748b,#0f172a,#64748b)"></span>
+                Монохром
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- ADHD FOCUS SUITE -->
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Линейка фокуса (Focus Ruler)</label>
+              <p class="hint">Затемняет лишнее, оставляя 1–4 активные строки</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-focus-ruler" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div id="focus-ruler-options" class="sub-options hidden">
+            <div class="row-between">
+              <span class="sub-label">Высота окна</span>
+              <span id="val-ruler-height" class="val-badge">110px</span>
+            </div>
+            <input id="range-ruler-height" type="range" min="56" max="200" step="8" value="110" />
+            <div class="row-between">
+              <span class="sub-label">Затемнение фона</span>
+              <span id="val-ruler-opacity" class="val-badge">58%</span>
+            </div>
+            <input id="range-ruler-opacity" type="range" min="30" max="84" step="4" value="58" />
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Разбивка «стен текста»</label>
+              <p class="hint">Делит длинные абзацы на короткие блоки по 2–3 предложения</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-chunking" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Смысловые якоря (Rust/WASM)</label>
+              <p class="hint">Выделяет логические связки («однако», «поэтому», «вывод») и числа/даты</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-anchors" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Туннель абзаца (Spotlight + ▲▼)</label>
+              <p class="hint">Пошаговое чтение по 1 абзацу с автоцентровкой — невозможно потерять строку</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-spotlight" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Анти-залипание (чекпоинты)</label>
+              <p class="hint">Мягкий стоп-кадр на 25% / 50% / 75% главы для фиксации главной мысли</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-anti-zoneout" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Живые диалоги + зебра абзацев</label>
+              <p class="hint">Мягко выделяет прямую речь и чередует фон абзацев</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-dialogues" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Автопрокрутка (Teleprompter)</label>
+              <p class="hint">Плавное чтение без рук — тап по тексту ставит паузу</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-autoscroll" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div id="autoscroll-options" class="row-between sub-options hidden">
+            <span class="sub-label">Скорость</span>
+            <input id="range-autoscroll-speed" type="range" min="15" max="140" step="5" value="45" style="max-width:160px;" />
+            <span id="val-autoscroll-speed" class="val-badge">45 px/с</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Интрига (Blur-Reveal)</label>
+              <p class="hint">Будущие абзацы мягко размыты, пока ты не коснёшься или не шагнёшь к ним — эффект предвкушения</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-blur-reveal" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Тактильный ASMR-отклик</label>
+              <p class="hint">Мягкий низкочастотный импульс на свайп/раскрытие и тёплый аккорд на ❤️ цитату</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-tactile-audio" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label class="feature-title">Сенсорный фон (офлайн Web Audio)</label>
+          <p class="hint">«Бархат» сочетает тёплый глубокий шум + бинауральный ритм 40Hz</p>
+          <div class="segmented-mini" id="noise-mode-group">
+            <button data-noise="off" class="active">Выкл</button>
+            <button data-noise="velvet">Бархат</button>
+            <button data-noise="brown">Шум</button>
+            <button data-noise="pink">Дождь</button>
+            <button data-noise="gamma">40Hz</button>
+          </div>
+          <div id="noise-volume-wrap" class="row-between hidden" style="margin-top:6px;">
+            <span class="sub-label">Громкость шума</span>
+            <input id="range-noise-vol" type="range" min="5" max="100" step="5" value="35" style="max-width:170px;" />
+            <span id="val-noise-vol" class="val-badge">35%</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">RSVP Фокус-чтение</label>
+              <p class="hint">Подача по одному слову в центре экрана</p>
+            </div>
+            <button id="btn-sheet-rsvp" class="mini-pill-btn">⚡ Открыть</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Свайп-лента (TikTok-режим)</label>
+              <p class="hint">1 свайп вверх = 1 короткая сцена по центру экрана</p>
+            </div>
+            <button id="btn-open-swipe-feed" class="primary-pill-btn" style="min-height:32px;padding:5px 12px;font-size:12px;">▶ Лента</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label class="feature-title">Спринт-таймер фокуса</label>
+          <div class="segmented-mini" id="sprint-timer-group">
+            <button data-mins="5">5 мин</button>
+            <button data-mins="10">10 мин</button>
+            <button data-mins="15">15 мин</button>
+            <button data-mins="25">25 мин</button>
+            <button data-mins="0">Стоп</button>
+          </div>
+        </div>
+
+
+        <div class="divider"></div>
+
+        <!-- OFFLINE TTS (READ ALOUD) -->
+        <div class="control-group">
+          <label class="feature-title">Озвучка текста (TTS офлайн)</label>
+          <div class="row-between">
+            <button id="btn-tts-toggle" class="mini-pill-btn">▶ Читать вслух</button>
+            <span id="val-tts-rate" class="val-badge">1.0x</span>
+          </div>
+          <input id="range-tts-rate" type="range" min="0.7" max="2.0" step="0.1" value="1.0" />
+        </div>
+
+        <!-- SCREEN WAKE LOCK -->
+        <div class="control-group">
+          <div class="row-between">
+            <div>
+              <label class="feature-title">Не гасить экран (Wake Lock)</label>
+              <p class="hint">Держит экран включённым во время чтения</p>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggle-wakelock" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- RUST/WASM MEMORY & BACKUP -->
+        <div class="control-group optical-box">
+          <label class="feature-title">Память и бэкап (офлайн)</label>
+          <div id="storage-stats-text" class="hint">WASM: — · Хранилище: —</div>
+          <div class="row-between" style="margin-top:6px;">
+            <button id="btn-export-backup" class="mini-pill-btn">Экспорт бэкапа</button>
+            <label class="mini-pill-btn" for="import-backup-input">Импорт</label>
+            <input id="import-backup-input" type="file" accept=".json" hidden />
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+    <div id="backdrop" class="backdrop"></div>
+  </div>
+
+
+
+  <!-- NOTES & FLASHCARDS VIEW (Mini-Obsidian + Auto-Anki) -->
+  <div id="notes-view" class="view">
+    <header class="glass-header">
+      <div class="header-inner">
+        <div class="brand">
+          <button id="btn-notes-back" class="icon-btn" title="Назад" aria-label="Назад">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div class="brand-text">
+            <h1>Заметки и карточки</h1>
+            <span class="subtitle" id="notes-stats-sub">0 заметок · 0 карточек</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div class="segmented-mini" id="notes-mode-tabs">
+            <button data-tab="notes" class="active">Заметки</button>
+            <button data-tab="cards">Карточки (<span id="tab-due-count">0</span>)</button>
+          </div>
+          <button id="btn-new-note" class="primary-pill-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            <span class="btn-label">Новая</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- TAB 1: MINI-OBSIDIAN NOTES -->
+    <main id="notes-tab-panel" class="notes-layout">
+      <aside class="notes-sidebar">
+        <div class="search-box" style="max-width:none;width:100%;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="notes-search-input" type="search" placeholder="Поиск по заметкам, #тегам, [[ссылкам]]…" />
+        </div>
+        <div id="notes-list" class="notes-list"></div>
+        <div class="notes-sidebar-footer">
+          <button id="btn-export-notes-md" class="mini-text-btn">Экспорт заметок (.md)</button>
+        </div>
+      </aside>
+
+      <section class="note-editor-pane">
+        <div id="note-editor-empty" class="note-empty-state">
+          <p>Выберите заметку или создайте новую.</p>
+          <p class="hint">Пишите <code>Вопрос :: Ответ</code> или <code>{{скрытое слово}}</code> — Rust/WASM автоматически сделает из них карточки для повторения. Используйте <code>[[Связь]]</code> и <code>#тег</code>.</p>
+        </div>
+        <div id="note-editor-box" class="note-editor-box hidden">
+          <div class="note-editor-top">
+            <input id="note-title-input" class="note-title-input" type="text" placeholder="Заголовок заметки…" />
+            <button id="btn-delete-note" class="mini-text-btn danger-text">Удалить</button>
+          </div>
+          <div id="note-meta-chips" class="note-meta-chips"></div>
+          <textarea id="note-body-input" class="note-body-input" placeholder="Пишите конспект в Markdown…&#10;&#10;Примеры авто-карточек:&#10;Митохондрия :: энергетическая станция клетки&#10;Столица Японии — {{Токио}}.&#10;&#10;Связи и теги: [[Книга]] #учёба"></textarea>
+          <div class="note-editor-footer">
+            <span id="note-card-count-badge" class="muted">Карточек в заметке: 0</span>
+            <span class="muted">Автосохранение</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 2: FLASHCARDS SPACED REPETITION (SM-2) -->
+    <main id="cards-tab-panel" class="cards-study-main hidden">
+      <div id="cards-done-state" class="cards-done-card hidden">
+        <h2>Все карточки повторены!</h2>
+        <p class="muted" id="cards-summary-text">Добавьте в любую заметку строку <code>Вопрос :: Ответ</code> или <code>{{пропуск}}</code>, и здесь появятся новые карточки.</p>
+        <button id="btn-review-all-anyway" class="secondary-pill-btn" style="margin-top:10px;">Повторить все заново</button>
+      </div>
+
+      <div id="card-study-box" class="flashcard-shell hidden">
+        <div class="flashcard-meta-row">
+          <span id="card-queue-progress" class="muted">1 / 10</span>
+          <span id="card-source-note" class="muted">Из заметки</span>
+        </div>
+        <div class="flashcard-surface" id="flashcard-surface">
+          <div id="card-front-text" class="flashcard-front"></div>
+          <div id="card-back-wrap" class="flashcard-back hidden">
+            <div class="divider" style="margin:16px 0;"></div>
+            <div id="card-back-text"></div>
+          </div>
+        </div>
+        <button id="btn-reveal-card" class="primary-pill-btn flashcard-reveal-btn">Показать ответ</button>
+        <div id="card-rating-row" class="card-rating-row hidden">
+          <button data-q="1" class="rate-btn rate-again">Снова<small>10м</small></button>
+          <button data-q="3" class="rate-btn rate-hard">Трудно<small>1д</small></button>
+          <button data-q="4" class="rate-btn rate-good">Хорошо<small>SM-2</small></button>
+          <button data-q="5" class="rate-btn rate-easy">Легко<small>Быстро</small></button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ADHD Focus Ruler Curtains (pointer-events: none) -->
+  <div id="focus-mask-top" class="focus-mask hidden" aria-hidden="true"></div>
+  <div id="focus-mask-bottom" class="focus-mask hidden" aria-hidden="true"></div>
+
+  <!-- Floating Sprint Timer Badge -->
+  <button id="sprint-badge" class="sprint-badge hidden" title="Нажмите, чтобы остановить таймер">
+    <span class="sprint-dot"></span>
+    <span id="sprint-badge-time">10:00</span>
+  </button>
+
+
+  <!-- TIKTOK-STYLE VERTICAL SWIPE READING FEED -->
+  <div id="swipe-feed-overlay" class="swipe-feed-overlay hidden" aria-hidden="true">
+    <div id="swipe-ambient-bg" class="swipe-ambient-bg" data-mood="deep" aria-hidden="true"></div>
+
+    <div class="swipe-top-hud">
+      <button id="btn-close-swipe" class="swipe-hud-pill" aria-label="Выйти из ленты">
+        ← Обычный вид
+      </button>
+      <span id="swipe-flow-pill" class="swipe-hud-pill swipe-flow-pill hidden">🔥 0 искр</span>
+      <span id="swipe-counter-pill" class="swipe-hud-pill">1 / 1</span>
+    </div>
+
+    <div id="swipe-track" class="swipe-track"></div>
+    <div id="swipe-heart-layer" class="swipe-heart-layer" aria-hidden="true"></div>
+
+    <!-- Stories-style Auto-Flow bottom pace bar -->
+    <div id="swipe-auto-bar" class="swipe-auto-bar hidden" aria-hidden="true">
+      <div id="swipe-auto-fill" class="swipe-auto-fill"></div>
+    </div>
+
+    <!-- Vertical edge progress bar -->
+    <div class="swipe-vprogress" aria-hidden="true">
+      <div id="swipe-vprogress-fill" class="swipe-vprogress-fill"></div>
+    </div>
+
+    <!-- Right-side thumb action rail (Reels / TikTok style) -->
+    <div class="swipe-action-rail">
+      <button id="btn-swipe-like" class="swipe-rail-btn" title="Сохранить цитату (или двойной тап)" aria-label="В заметки">
+        <span class="rail-icon">❤️</span>
+        <span class="rail-label">Искра</span>
+      </button>
+      <button id="btn-swipe-auto" class="swipe-rail-btn" title="Авто-поток (удержание экрана = пауза)" aria-label="Авто-поток">
+        <span class="rail-icon">▶</span>
+        <span class="rail-label">Авто</span>
+      </button>
+      <button id="btn-swipe-subtitles" class="swipe-rail-btn" title="Режим субтитров: подача фраза за фразой" aria-label="Фразы">
+        <span class="rail-icon">💬</span>
+        <span class="rail-label">Фразы</span>
+      </button>
+      <button id="btn-swipe-speak" class="swipe-rail-btn" title="Озвучить карточку" aria-label="Озвучить">
+        <span class="rail-icon">🔊</span>
+        <span class="rail-label">Голос</span>
+      </button>
+      <button id="btn-swipe-bionic" class="swipe-rail-btn" title="Bionic Reading" aria-label="Bionic">
+        <span class="rail-icon"><strong>Bi</strong></span>
+        <span class="rail-label">Bionic</span>
+      </button>
+      <button id="btn-swipe-beeline" class="swipe-rail-btn" title="BeeLine Reading" aria-label="BeeLine">
+        <span class="rail-icon"><span class="beeline-dot" style="width:16px;height:16px;"></span></span>
+        <span class="rail-label">BeeLine</span>
+      </button>
+      <button id="btn-swipe-bm" class="swipe-rail-btn" title="Закладка" aria-label="Закладка">
+        <span class="rail-icon">🔖</span>
+        <span class="rail-label">Метка</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- RSVP Speed-Reading Modal (Spritz-style 1-word center focus) -->
+  <div id="rsvp-modal" class="rsvp-modal hidden" role="dialog" aria-modal="true" aria-label="RSVP Скорочтение">
+    <div class="rsvp-card">
+      <div class="rsvp-header">
+        <span class="rsvp-title">RSVP Фокус-чтение</span>
+        <button id="btn-close-rsvp" class="icon-btn" aria-label="Закрыть RSVP">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="rsvp-stage">
+        <div class="rsvp-guide rsvp-guide-top"></div>
+        <div class="rsvp-word-box">
+          <span id="rsvp-pre" class="rsvp-pre"></span><span id="rsvp-orp" class="rsvp-orp">•</span><span id="rsvp-post" class="rsvp-post"></span>
+        </div>
+        <div class="rsvp-guide rsvp-guide-bottom"></div>
+      </div>
+      <div class="rsvp-progress-bar"><div id="rsvp-progress-fill" class="rsvp-progress-fill"></div></div>
+      <div class="rsvp-controls">
+        <button id="btn-rsvp-back" class="mini-pill-btn" title="Назад на 10 слов">−10</button>
+        <button id="btn-rsvp-play" class="primary-pill-btn">Старт</button>
+        <button id="btn-rsvp-fwd" class="mini-pill-btn" title="Вперёд на 10 слов">+10</button>
+      </div>
+      <div class="rsvp-speed-row">
+        <span class="sub-label">Скорость</span>
+        <input id="range-rsvp-wpm" type="range" min="150" max="650" step="25" value="300" />
+        <span id="val-rsvp-wpm" class="val-badge">300 сл/м</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

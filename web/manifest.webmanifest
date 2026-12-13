@@ -1,0 +1,26 @@
+{
+  "name": "Lumina Reader — Rust WASM",
+  "short_name": "Lumina",
+  "description": "Быстрая адаптивная офлайн PWA-читалка на Rust/WebAssembly со сканированием папок, EPUB, DOCX, PDF, MOBI, FB2, Bionic Reading и BeeLine Reader.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FBFBFD",
+  "theme_color": "#1A73E8",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
