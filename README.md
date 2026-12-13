@@ -1,15 +1,21 @@
+<div align="right">
+
+**English | [Русский](README.ru.md)**
+
+</div>
+
 <div align="center">
 
 # <a href="https://princessbublgum03-alt.github.io/lumina-reader-pwa/">Lumina Reader</a>
 
 <p>
-  <strong>Читай в своём ритме. Сохраняй внимание на главном.</strong>
+  <strong>Read at your own pace. Keep your attention on what matters.</strong>
 </p>
 
 <p>
-  <a href="https://princessbublgum03-alt.github.io/lumina-reader-pwa/"><strong>Открыть читалку</strong></a>
+  <a href="https://princessbublgum03-alt.github.io/lumina-reader-pwa/"><strong>Open the reader</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/princessbublgum03-alt/lumina-reader-pwa">Исходный код</a>
+  <a href="https://github.com/princessbublgum03-alt/lumina-reader-pwa">Source code</a>
 </p>
 
 <p>
@@ -30,116 +36,116 @@
 
 ---
 
-**Lumina Reader** — адаптивная офлайн-читалка на **Rust + WebAssembly** для iOS Safari, Firefox и Chrome. Она помогает сосредоточиться на сложной литературе благодаря гибким инструментам типографики, режимам фокуса и персональной организации заметок.
+**Lumina Reader** is a responsive, offline-first e-book reader built with **Rust + WebAssembly** for iOS Safari, Firefox, and Chrome. It is designed to make focused reading more comfortable through flexible typography, focus tools, and personal note-taking.
 
-Поддерживаются форматы **EPUB 2/3, FB2, PDF, DOCX и MOBI**.
+Supported formats: **EPUB 2/3, FB2, PDF, DOCX, and MOBI**.
 
-## Возможности
+## Features
 
-### Чтение и концентрация
+### Reading and focus
 
-- **Режимы фокуса в один клик.** Готовые сценарии чтения: «Сложный текст», «Турбо-поток», «Ночной антистресс» и «Классика».
-- **Настраиваемая типографика.** Локальные шрифты с поддержкой кириллицы, управление размером текста и межсловным интервалом.
-- **Bionic Reading.** Выделение начала слов помогает удерживать визуальный темп чтения.
-- **BeeLine Reader.** Цветовой градиент направляет взгляд по строкам.
-- **Смысловые якоря.** Подсветка логических связок, чисел и дат помогает быстрее замечать структуру текста.
-- **Подсветка диалогов и разбиение длинных абзацев.** Дополнительная визуальная организация содержимого.
+- **One-click focus presets.** Ready-to-use reading modes: Complex Text, Turbo Flow, Night Calm, and Classic.
+- **Customizable typography.** Locally bundled fonts with Cyrillic support, adjustable text size, and word spacing.
+- **Bionic Reading.** Emphasizes the beginnings of words to support a steady visual reading rhythm.
+- **BeeLine Reader.** Uses color gradients to help guide the eyes across lines.
+- **Semantic anchors.** Highlights logical connectors, numbers, and dates to make the structure of dense text easier to scan.
+- **Dialogue highlighting and paragraph chunking.** Additional visual structure for book content.
 
-### Инструменты чтения
+### Reading tools
 
-- **Туннель чтения.** Последовательное перемещение по абзацам с клавиатурным управлением и индикацией прогресса.
-- **Поиск по книге.** Поиск совпадений по главам с контекстными фрагментами.
-- **Озвучивание и управление темпом.** Инструменты аудиочтения и настройки подачи текста.
-- **Сохранение прогресса.** Возврат к книге и продолжение чтения с сохранённого места.
-- **Библиотека книг.** Организация загруженных изданий и быстрый доступ к ним.
+- **Reading Tunnel.** Move through text paragraph by paragraph, with keyboard controls and a progress indicator.
+- **In-book search.** Search across chapters and view matching passages in context.
+- **Audio and reading pace controls.** Tools for listening to text and adjusting how it is presented.
+- **Reading progress.** Return to a book and continue from your saved position.
+- **Book library.** Keep imported books organized and easy to access.
 
-### Заметки и запоминание
+### Notes and learning
 
-- **Заметки в стиле Mini-Obsidian.** Связи между заметками через `[[wiki-links]]` и тематические `#теги`.
-- **Карточки для повторения.** Поддержка форматов «вопрос :: ответ» и cloze-пропусков `{{...}}`.
-- **Интервальное повторение SM-2.** Карточки помогают возвращаться к важным понятиям.
-- **Сохранение цитат и мыслей.** Собирайте фрагменты текста, к которым хочется вернуться.
+- **Mini-Obsidian-style notes.** Connect notes using `[[wiki-links]]` and organize them with `#tags`.
+- **Review cards.** Supports Question :: Answer and cloze syntax `{{...}}`.
+- **SM-2 spaced repetition.** Review cards help you revisit important concepts.
+- **Saved quotes and ideas.** Keep meaningful passages for later.
 
-## Версии проекта
+## Project versions
 
 ### v4.0.0 — ADHD Deep Focus
 
-- Пресеты фокуса для разных сценариев чтения.
-- Подборка офлайн-шрифтов, включая IBM Plex Sans, Atkinson Hyperlegible, Lexend, PT Sans и Rubik.
-- Смысловые якоря на Rust/WASM.
-- Туннель чтения с управлением клавишами.
-- Чекпоинты чтения и заметки по ходу главы.
-- Поиск терминов внутри книги.
-- Офлайн-озвучивание, поиск в Web Worker и предварительное кэширование ресурсов.
+- Focus presets for different reading scenarios.
+- A collection of offline fonts, including IBM Plex Sans, Atkinson Hyperlegible, Lexend, PT Sans, and Rubik.
+- Semantic anchors powered by Rust/WASM.
+- Reading Tunnel with keyboard navigation.
+- Reading checkpoints and chapter notes.
+- In-book term search.
+- Offline text-to-speech, Web Worker search, and resource pre-caching.
 
 ### v5.0.0 — Sensory Immersion & Magnetic Flow
 
-- Пресет «Магнитный транс» с тёмным оформлением, визуальными эффектами и звуковым фоном.
-- Вертикальная свайп-лента для чтения фрагментов.
-- Сохранение цитаты из карточки в заметки.
-- Режим «Интрига» с постепенным открытием следующих абзацев.
-- Индикатор темпа чтения.
-- Быстрые реакции на выделенный текст и карточка возвращения к чтению.
+- Magnetic Trance preset with dark visuals, cinematic effects, and ambient sound.
+- Vertical swipe-based reading feed.
+- Save quotes from cards to book notes.
+- Intrigue mode gradually reveals upcoming paragraphs.
+- Reading pace indicator.
+- Quick reactions to selected text and a return-to-reading card.
 
 ### v6.0.0 — Dopamine Flow & Zeigarnik Engine
 
-- Карточка книги с фразой для возвращения к чтению.
-- Личная лента сохранённых цитат и мыслей.
-- Озвучивание фрагментов с подсветкой читаемого предложения.
-- Режим пофразовой подачи текста.
-- Цветовая индикация настроения и типа фрагмента.
-- Индикатор темпа относительно предыдущей сессии.
+- Book cards with a teaser to help you resume reading.
+- Personal feed of saved quotes and ideas.
+- Audio playback with highlighting of the sentence being read.
+- Sentence-by-sentence presentation mode.
+- Color cues for the mood and type of passage.
+- Pace indicator compared with a previous session.
 
-### v6.5.0 — текущая версия движка
+### v6.5.0 — Current engine version
 
-- Обновлённый Rust/WASM-движок и бинарная передача данных книги между Worker и интерфейсом.
-- Поиск по главам с кэшированием индекса.
-- Обработка заметок и извлечение wiki-ссылок, тегов и карточек.
-- Оптимизированное хранение глав с GZIP-сжатием в IndexedDB.
-- Офлайн-кэширование интерфейса, ресурсов и шрифтов через Service Worker.
+- Updated Rust/WASM engine and binary book-data transfer between the Worker and the interface.
+- Chapter search with index caching.
+- Note analysis and extraction of wiki-links, tags, and review cards.
+- Optimized chapter storage with GZIP compression in IndexedDB.
+- Offline caching of the interface, assets, and fonts through the Service Worker.
 
-## Технологии
+## Technology
 
-| Часть | Технологии |
+| Layer | Technologies |
 | --- | --- |
-| Основной движок | Rust, WebAssembly, wasm-bindgen |
-| Интерфейс | HTML, CSS, JavaScript |
-| Фоновая обработка | Web Worker |
-| Локальное хранение | IndexedDB, GZIP |
-| Офлайн-режим | PWA, Service Worker, Cache API |
+| Core engine | Rust, WebAssembly, wasm-bindgen |
+| Interface | HTML, CSS, JavaScript |
+| Background processing | Web Worker |
+| Local storage | IndexedDB, GZIP |
+| Offline support | PWA, Service Worker, Cache API |
 | PDF | PDF.js |
-| Публикация | GitHub Pages, GitHub Actions |
+| Deployment | GitHub Pages, GitHub Actions |
 
-## Запуск
+## Getting started
 
-### Открыть приложение
+### Open the app
 
-Перейдите по ссылке:
+Visit:
 
 <div align="center">
 
-<a href="https://princessbublgum03-alt.github.io/lumina-reader-pwa/"><strong>Открыть Lumina Reader →</strong></a>
+<a href="https://princessbublgum03-alt.github.io/lumina-reader-pwa/"><strong>Open Lumina Reader →</strong></a>
 
 </div>
 
-Для установки на устройство откройте приложение в браузере и добавьте его на главный экран. После первой загрузки доступность функций офлайн зависит от того, успели ли необходимые ресурсы и книги сохраниться на устройстве.
+To install it on a device, open the app in your browser and add it to your Home Screen. Offline availability depends on whether the required assets and books have been cached on the device.
 
-### Локальная сборка
+### Build locally
 
-Для сборки движка понадобятся Rust, цель `wasm32-unknown-unknown`, `wasm-pack` и Binaryen (`wasm-opt`).
+You will need Rust, the `wasm32-unknown-unknown` target, `wasm-pack`, and Binaryen (`wasm-opt`).
 
 ```bash
 wasm-pack build --target web --release --no-opt --out-dir dist/pkg
 ```
 
-Полная сборка и публикация настроены через GitHub Actions в `.github/workflows/deploy.yml`.
+The full build and deployment process is configured in `.github/workflows/deploy.yml` and runs through GitHub Actions.
 
-### Деплой на GitHub Pages
+### Deploy to GitHub Pages
 
-1. Откройте **Settings → Pages** в настройках репозитория.
-2. В разделе **Build and deployment** выберите **GitHub Actions**.
-3. Запустите workflow вручную или отправьте изменения в ветку `main`.
-4. После успешной сборки приложение будет опубликовано на GitHub Pages.
+1. Open **Settings → Pages** in the repository.
+2. Under **Build and deployment**, select **GitHub Actions**.
+3. Run the workflow manually or push changes to the `main` branch.
+4. After a successful build, the app will be published on GitHub Pages.
 
 ---
 
