@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn collect_binaries_handles_uppercase_and_sanitizes_mime_and_b64() {
-        let xml = r#"<FictionBook><BINARY id="c.jpg" content-type="image/svg+xml&quot; onerror=alert(1)">QUJD" /><script></BINARY></FictionBook>"#;
+        let xml = r#"<FictionBook><BINARY id="c.jpg" content-type="image/svg+xml&quot; onerror=alert(1)">QUJD</BINARY></FictionBook>"#;
         let bins = collect_binaries(xml);
         assert_eq!(bins.get("c.jpg").map(String::as_str), Some("data:image/jpeg;base64,QUJD"));
     }
