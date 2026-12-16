@@ -35,6 +35,9 @@ jobs:
       - name: Install Binaryen (wasm-opt)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq binaryen
 
+      - name: Run Rust unit tests
+        run: cargo test
+
       - name: Compile Rust engine to WebAssembly
         run: wasm-pack build --target web --release --no-opt --out-dir dist/pkg
 

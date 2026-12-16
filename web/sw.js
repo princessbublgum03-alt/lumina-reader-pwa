@@ -60,19 +60,26 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin) return;
 
   // Network-First for document navigations so new deployments apply immediately when online
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
+        .then(async (response) => {
+          if (response && response.ok && response.type === 'basic') {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            return response;
           }
-          return response;
+          const cached = await caches.match('./index.html');
+          return cached || response;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(async () => {
+          const cached = await caches.match('./index.html');
+          return cached || new Response('Offline', { status: 503, statusText: 'Offline' });
+        })
     );
     return;
   }

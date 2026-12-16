@@ -1203,7 +1203,7 @@ function renderContinueCard() {
   card.innerHTML = `
     <div class="continue-thumb">
       ${latest.metadata.cover_data_url
-        ? `<img src="${latest.metadata.cover_data_url}" alt=""/>`
+        ? `<img src="${escapeHtmlJs(latest.metadata.cover_data_url)}" alt=""/>`
         : `<span>${escapeHtmlJs(latest.metadata.format)}</span>`}
     </div>
     <div class="continue-info">
@@ -1274,7 +1274,7 @@ function renderLibraryGrid() {
     card.innerHTML = `
       <div class="book-select-check">${isSelected ? '✓' : ''}</div>
       <div class="book-cover" ${coverStyle}>
-        ${book.metadata.cover_data_url ? `<img loading="lazy" decoding="async" src="${book.metadata.cover_data_url}" alt=""/>` : ''}
+        ${book.metadata.cover_data_url ? `<img loading="lazy" decoding="async" src="${escapeHtmlJs(book.metadata.cover_data_url)}" alt=""/>` : ''}
         <span class="book-badge">${escapeHtmlJs(book.metadata.format)}</span>
         ${book.metadata.cover_data_url ? '' : `<div class="book-cover-title">${escapeHtmlJs(book.metadata.title)}</div>`}
       </div>

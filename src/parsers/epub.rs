@@ -94,13 +94,13 @@ pub fn parse_epub(data: &[u8], filename: &str) -> Result<Book, String> {
     let mut image_by_basename: HashMap<String, (String, String)> = HashMap::new();
 
     for (_id, (href, mime)) in &manifest {
-        if mime.starts_with("image/") {
+        if let Some(safe_mime) = sanitize_image_mime(mime) {
             let full = normalize_zip_key(&resolve_relative_path(&opf_dir, href));
-            image_mimes.insert(full.clone(), mime.clone());
+            image_mimes.insert(full.clone(), safe_mime.to_string());
             if let Some(fname) = full.rsplit('/').next() {
                 image_by_basename
                     .entry(fname.to_string())
-                    .or_insert((full, mime.clone()));
+                    .or_insert((full, safe_mime.to_string()));
             }
         }
     }
@@ -121,27 +121,22 @@ pub fn parse_epub(data: &[u8], filename: &str) -> Result<Book, String> {
     if let Some(cid) = cover_id {
         if let Some((href, mime)) = manifest.get(&cid) {
             let full_path = resolve_relative_path(&opf_dir, href);
-            if let Some(bytes) = read_zip_bytes(&mut archive, &zip_index, &full_path) {
-                if bytes.len() <= 1_500_000 {
-                    let m = if mime.starts_with("image/") {
-                        mime.as_str()
-                    } else {
-                        guess_image_mime(&full_path).unwrap_or("image/jpeg")
-                    };
-                    meta.cover_data_url = Some(format!("data:{};base64,{}", m, STANDARD.encode(&bytes)));
-                }
+            if let Some(bytes) = read_zip_bytes_capped(&mut archive, &zip_index, &full_path, 1_500_000) {
+                let m = sanitize_image_mime(mime)
+                    .or_else(|| guess_image_mime(&full_path))
+                    .unwrap_or("image/jpeg");
+                meta.cover_data_url = Some(format!("data:{};base64,{}", m, STANDARD.encode(&bytes)));
             }
         }
     }
     if meta.cover_data_url.is_none() {
         for (path, mime) in &image_mimes {
             if path.contains("cover") {
-                if let Some(bytes) = read_zip_bytes(&mut archive, &zip_index, path) {
-                    if bytes.len() <= 1_500_000 {
-                        meta.cover_data_url =
-                            Some(format!("data:{};base64,{}", mime, STANDARD.encode(&bytes)));
-                        break;
-                    }
+                if let Some(bytes) = read_zip_bytes_capped(&mut archive, &zip_index, path, 1_500_000) {
+                    let m = sanitize_image_mime(mime).unwrap_or("image/jpeg");
+                    meta.cover_data_url =
+                        Some(format!("data:{};base64,{}", m, STANDARD.encode(&bytes)));
+                    break;
                 }
             }
         }
@@ -270,6 +265,17 @@ fn normalize_zip_key(path: &str) -> String {
     parts.join("/").to_lowercase()
 }
 
+fn sanitize_image_mime(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => Some("image/jpeg"),
+        "image/png" => Some("image/png"),
+        "image/webp" => Some("image/webp"),
+        "image/gif" => Some("image/gif"),
+        "image/avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
 fn guess_image_mime(path: &str) -> Option<&'static str> {
     let l = path.to_lowercase();
     if l.ends_with(".jpg") || l.ends_with(".jpeg") {
@@ -280,25 +286,40 @@ fn guess_image_mime(path: &str) -> Option<&'static str> {
         Some("image/webp")
     } else if l.ends_with(".gif") {
         Some("image/gif")
-    } else if l.ends_with(".svg") {
-        Some("image/svg+xml")
+    } else if l.ends_with(".avif") {
+        Some("image/avif")
     } else {
         None
     }
 }
+
+const MAX_EPUB_TEXT_ENTRY_BYTES: usize = 12 * 1024 * 1024;
 
 fn read_zip_bytes(
     archive: &mut ZipArchive<Cursor<&[u8]>>,
     zip_index: &HashMap<String, usize>,
     path: &str,
 ) -> Option<Vec<u8>> {
+    read_zip_bytes_capped(archive, zip_index, path, MAX_EPUB_TEXT_ENTRY_BYTES)
+}
+
+fn read_zip_bytes_capped(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    zip_index: &HashMap<String, usize>,
+    path: &str,
+    max_bytes: usize,
+) -> Option<Vec<u8>> {
     let key = normalize_zip_key(strip_fragment(path));
     let &idx = zip_index
         .get(&key)
         .or_else(|| zip_index.get(&normalize_zip_key(&percent_decode(&key))))?;
-    let mut file = archive.by_index(idx).ok()?;
-    let mut buf = Vec::with_capacity(file.size().min(12 * 1024 * 1024) as usize);
-    file.read_to_end(&mut buf).ok()?;
+    let file = archive.by_index(idx).ok()?;
+    let cap = (file.size() as usize).min(max_bytes);
+    let mut buf = Vec::with_capacity(cap);
+    file.take(max_bytes as u64 + 1).read_to_end(&mut buf).ok()?;
+    if buf.len() > max_bytes {
+        return None;
+    }
     Some(buf)
 }
 
@@ -871,9 +892,9 @@ fn emit_img(
 
             if let Some((path, mime)) = target {
                 if !image_cache.contains_key(&path) {
-                    if let Some(bytes) = read_zip_bytes(archive, zip_index, &path) {
-                        if bytes.len() <= 1_500_000 {
-                            let url = format!("data:{};base64,{}", mime, STANDARD.encode(&bytes));
+                    if let Some(safe_mime) = sanitize_image_mime(&mime) {
+                        if let Some(bytes) = read_zip_bytes_capped(archive, zip_index, &path, 1_500_000) {
+                            let url = format!("data:{};base64,{}", safe_mime, STANDARD.encode(&bytes));
                             image_cache.insert(path.clone(), url);
                         }
                     }
@@ -950,4 +971,18 @@ fn split_large_html(html: &str, max_text_bytes: usize) -> Vec<String> {
     }
 
     parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_image_mime_blocks_svg_and_injection() {
+        assert_eq!(sanitize_image_mime("image/jpeg"), Some("image/jpeg"));
+        assert_eq!(sanitize_image_mime("IMAGE/PNG "), Some("image/png"));
+        assert_eq!(sanitize_image_mime("image/svg+xml"), None);
+        assert_eq!(sanitize_image_mime("image/jpeg\" onerror=\"alert(1)"), None);
+        assert_eq!(sanitize_image_mime("text/html"), None);
+    }
 }

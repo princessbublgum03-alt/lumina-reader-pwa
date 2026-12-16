@@ -66,8 +66,25 @@ function openDB() {
         cs.createIndex('by_note', 'noteId', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try { db.close(); } catch (_) {}
+        dbPromise = null;
+      };
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
+    req.onblocked = () => {
+      dbPromise = null;
+      reject(new Error('База данных IndexedDB заблокирована другой вкладкой'));
+    };
   });
   return dbPromise;
 }
@@ -163,15 +180,17 @@ export async function saveBookOptimized(meta, chapters, rawPdfBytes = null) {
     if (rawPdfBytes) {
       tx.objectStore(STORE_PDF).put({ id: meta.id, bytes: rawPdfBytes });
     }
-    tx.oncomplete = () => resolve(meta);
-    tx.onerror = () => {
+    const failTx = () => {
       const err = tx.error;
       if (err && err.name === 'QuotaExceededError') {
         reject(new Error('Недостаточно места в хранилище браузера (QuotaExceededError). Удалите старые книги или очистите кэш.'));
       } else {
-        reject(err);
+        reject(err || new Error('Транзакция сохранения книги прервана'));
       }
     };
+    tx.oncomplete = () => resolve(meta);
+    tx.onerror = failTx;
+    tx.onabort = failTx;
   });
 }
 
@@ -182,6 +201,7 @@ export async function updateBookMeta(meta) {
     tx.objectStore(STORE_META).put(meta);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -266,6 +286,7 @@ export async function deleteBooksByIds(ids) {
     }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -280,6 +301,7 @@ export async function clearAllBooks() {
     tx.objectStore(STORE_BOOKMARKS).clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -290,6 +312,7 @@ export async function saveLinkedFolder(folderRecord) {
     tx.objectStore(STORE_FOLDERS).put(folderRecord);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -310,6 +333,7 @@ export async function deleteLinkedFolder(id) {
     tx.objectStore(STORE_FOLDERS).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -320,6 +344,7 @@ export async function saveSettings(settings) {
     tx.objectStore(STORE_SETTINGS).put({ key: 'reader_prefs', value: settings });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -370,6 +395,7 @@ export async function saveBookmark(bm) {
     tx.objectStore(STORE_BOOKMARKS).put(bm);
     tx.oncomplete = () => resolve(bm);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -405,6 +431,7 @@ export async function deleteBookmark(id) {
     tx.objectStore(STORE_BOOKMARKS).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -416,6 +443,7 @@ export async function saveNoteRecord(note) {
     tx.objectStore(STORE_NOTES).put(note);
     tx.oncomplete = () => resolve(note);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -449,6 +477,7 @@ export async function deleteNoteAndCards(noteId) {
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -495,6 +524,7 @@ export async function syncCardsForNote(noteId, extractedCards) {
     for (const card of toPut) store.put(card);
     tx.oncomplete = () => resolve(toPut.length);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -515,5 +545,6 @@ export async function saveCardRecord(card) {
     tx.objectStore(STORE_CARDS).put(card);
     tx.oncomplete = () => resolve(card);
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }

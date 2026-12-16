@@ -14,21 +14,33 @@ pub fn parse_docx(data: &[u8], filename: &str) -> Result<Book, String> {
     let mut title = String::new();
     let mut author = String::new();
 
-    if let Ok(mut core) = archive.by_name("docProps/core.xml") {
-        let mut core_xml = String::new();
-        if core.read_to_string(&mut core_xml).is_ok() {
+    const MAX_DOCX_CORE_BYTES: usize = 1024 * 1024;
+    const MAX_DOCX_DOC_BYTES: usize = 24 * 1024 * 1024;
+
+    if let Ok(core) = archive.by_name("docProps/core.xml") {
+        let mut core_buf = Vec::new();
+        if core.take(MAX_DOCX_CORE_BYTES as u64 + 1).read_to_end(&mut core_buf).is_ok()
+            && core_buf.len() <= MAX_DOCX_CORE_BYTES
+        {
+            let core_xml = String::from_utf8_lossy(&core_buf);
             extract_core_props(&core_xml, &mut title, &mut author);
         }
     }
 
-    let mut doc_xml = String::new();
-    {
-        let mut doc = archive
+    let doc_xml = {
+        let doc = archive
             .by_name("word/document.xml")
             .map_err(|_| "Не найден word/document.xml внутри DOCX".to_string())?;
-        doc.read_to_string(&mut doc_xml)
+        let mut doc_buf = Vec::with_capacity((doc.size() as usize).min(MAX_DOCX_DOC_BYTES));
+        doc.take(MAX_DOCX_DOC_BYTES as u64 + 1)
+            .read_to_end(&mut doc_buf)
             .map_err(|e| format!("Ошибка чтения word/document.xml: {}", e))?;
-    }
+        if doc_buf.len() > MAX_DOCX_DOC_BYTES {
+            return Err("DOCX документ слишком большой (> 24 МБ XML)".to_string());
+        }
+        String::from_utf8(doc_buf)
+            .unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into_owned())
+    };
 
     let chapters = parse_document_xml(&doc_xml);
     if chapters.is_empty() {

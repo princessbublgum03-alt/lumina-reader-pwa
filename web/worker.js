@@ -12,15 +12,18 @@ import initWasm, {
   engine_version,
 } from './pkg/lumina_reader.js';
 
-let initialized = false;
+let initPromise = null;
 let cachedSearchBookId = null;
 let cachedSearchChaptersJson = null;
 
 async function ensureInit() {
-  if (!initialized) {
-    await initWasm();
-    initialized = true;
+  if (!initPromise) {
+    initPromise = initWasm().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
   }
+  await initPromise;
 }
 
 self.onmessage = async (event) => {

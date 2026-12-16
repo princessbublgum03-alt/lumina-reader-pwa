@@ -284,9 +284,28 @@ fn get_image_href(e: &quick_xml::events::BytesStart<'_>) -> Option<String> {
     None
 }
 
+fn sanitize_fb2_image_mime(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => "image/jpeg",
+        "image/png" => "image/png",
+        "image/webp" => "image/webp",
+        "image/gif" => "image/gif",
+        "image/avif" => "image/avif",
+        _ => "image/jpeg",
+    }
+}
+
+fn find_binary_tag_start(xml: &str) -> Option<usize> {
+    let needle = b"<binary";
+    xml.as_bytes()
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+}
+
 fn collect_binaries(xml: &str) -> HashMap<String, String> {
+    const MAX_FB2_B64_BYTES: usize = 2_200_000;
     let mut map = HashMap::new();
-    let slice = match xml.find("<binary") {
+    let slice = match find_binary_tag_start(xml) {
         Some(pos) => &xml[pos..],
         None => return map,
     };
@@ -296,8 +315,9 @@ fn collect_binaries(xml: &str) -> HashMap<String, String> {
     reader.check_end_names(false);
     let mut buf = Vec::new();
     let mut cur_id: Option<String> = None;
-    let mut cur_mime = String::from("image/jpeg");
+    let mut cur_mime: &'static str = "image/jpeg";
     let mut cur_data = String::new();
+    let mut cur_overflow = false;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -305,24 +325,30 @@ fn collect_binaries(xml: &str) -> HashMap<String, String> {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).to_lowercase();
                 if name == "binary" {
                     cur_id = None;
-                    cur_mime = String::from("image/jpeg");
+                    cur_mime = "image/jpeg";
                     cur_data.clear();
+                    cur_overflow = false;
                     for attr in e.attributes().flatten() {
                         let k = String::from_utf8_lossy(attr.key.local_name().as_ref()).to_lowercase();
                         let v = attr.unescape_value().map(|s| s.into_owned()).unwrap_or_default();
                         if k == "id" {
                             cur_id = Some(v);
                         } else if k == "content-type" && !v.is_empty() {
-                            cur_mime = v;
+                            cur_mime = sanitize_fb2_image_mime(&v);
                         }
                     }
                 }
             }
             Ok(Event::Text(e)) => {
-                if cur_id.is_some() {
+                if cur_id.is_some() && !cur_overflow {
                     if let Ok(t) = e.unescape() {
                         for ch in t.chars() {
-                            if !ch.is_whitespace() {
+                            if ch.is_ascii_alphanumeric() || ch == '+' || ch == '/' || ch == '=' {
+                                if cur_data.len() >= MAX_FB2_B64_BYTES {
+                                    cur_overflow = true;
+                                    cur_data.clear();
+                                    break;
+                                }
                                 cur_data.push(ch);
                             }
                         }
@@ -333,11 +359,12 @@ fn collect_binaries(xml: &str) -> HashMap<String, String> {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).to_lowercase();
                 if name == "binary" {
                     if let Some(id) = cur_id.take() {
-                        if !cur_data.is_empty() {
+                        if !cur_overflow && !cur_data.is_empty() {
                             map.insert(id, format!("data:{};base64,{}", cur_mime, cur_data));
                         }
                     }
                     cur_data.clear();
+                    cur_overflow = false;
                 }
             }
             Ok(Event::Eof) | Err(_) => break,
@@ -347,4 +374,16 @@ fn collect_binaries(xml: &str) -> HashMap<String, String> {
     }
 
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collect_binaries_handles_uppercase_and_sanitizes_mime_and_b64() {
+        let xml = r#"<FictionBook><BINARY id="c.jpg" content-type="image/svg+xml&quot; onerror=alert(1)">QUJD" /><script></BINARY></FictionBook>"#;
+        let bins = collect_binaries(xml);
+        assert_eq!(bins.get("c.jpg").map(String::as_str), Some("data:image/jpeg;base64,QUJD"));
+    }
 }
