@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appVersionName = System.getenv("LUMINA_VERSION_NAME") ?: "7.6.0"
+def appVersionCode = (System.getenv("LUMINA_VERSION_CODE") ?: "70600").toInteger()
+
+android {
+    namespace 'com.luminareader.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.luminareader.app"
+        minSdk 23
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersionName
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = System.getenv("LUMINA_KEYSTORE_FILE")
+            if (ksFile != null && !ksFile.isEmpty() && file(ksFile).exists()) {
+                storeFile file(ksFile)
+                storePassword System.getenv("LUMINA_KEYSTORE_PASSWORD") ?: "lumina-release"
+                keyAlias System.getenv("LUMINA_KEY_ALIAS") ?: "lumina"
+                keyPassword System.getenv("LUMINA_KEY_PASSWORD") ?: "lumina-release"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def ksFile = System.getenv("LUMINA_KEYSTORE_FILE")
+            if (ksFile != null && !ksFile.isEmpty() && file(ksFile).exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        // Memory-map already-compressed WASM, WOFF2 & MJS directly from APK (zero decompression RAM)
+        noCompress 'wasm', 'woff2', 'mjs'
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                'META-INF/DEPENDENCIES',
+                'META-INF/LICENSE*',
+                'META-INF/NOTICE*',
+                'META-INF/*.version',
+                'META-INF/*.kotlin_module',
+                'DebugProbesKt.bin'
+            ]
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}

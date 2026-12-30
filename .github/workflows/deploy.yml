@@ -1,0 +1,237 @@
+name: Build Rust WASM PWA, Android APK & Release
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish / update GitHub Release with APK"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version from Cargo.toml
+        id: meta
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')
+          IFS='.' read -r MAJ MIN PAT <<< "$VERSION"
+          VERSION_CODE=$(( ${MAJ:-7} * 10000 + ${MIN:-0} * 100 + ${PAT:-0} ))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VERSION (code $VERSION_CODE)"
+
+      - name: Install Rust stable + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked --force
+
+      - name: Install Binaryen (wasm-opt)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq binaryen
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Compile Rust engine to WebAssembly
+        run: wasm-pack build --target web --release --no-opt --out-dir dist/pkg
+
+      - name: Optimize WebAssembly binary
+        run: |
+          wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --strip-debug \
+            dist/pkg/lumina_reader_bg.wasm -o dist/pkg/lumina_reader_bg.opt.wasm
+          mv dist/pkg/lumina_reader_bg.opt.wasm dist/pkg/lumina_reader_bg.wasm
+
+      - name: Assemble PWA static files
+        run: |
+          cp -r web/* dist/
+          rm -f dist/pkg/.gitignore dist/pkg/package.json dist/pkg/README.md
+          touch dist/.nojekyll
+
+      - name: Bundle PDF.js & Offline Book Fonts
+        run: |
+          mkdir -p dist/vendor dist/fonts tmp_assets
+          cd tmp_assets
+
+          npm pack pdfjs-dist@4.8.69 --silent
+          tar -xzf pdfjs-dist-*.tgz
+          cp package/build/pdf.min.mjs ../dist/vendor/pdf.min.mjs
+          cp package/build/pdf.worker.min.mjs ../dist/vendor/pdf.worker.min.mjs
+          rm -rf package pdfjs-dist-*.tgz
+
+          for pkg in @fontsource/literata @fontsource/pt-serif @fontsource/merriweather @fontsource/inter @fontsource/lora @fontsource/eb-garamond @fontsource/ibm-plex-serif @fontsource/nunito @fontsource/lexend @fontsource/atkinson-hyperlegible @fontsource/ibm-plex-sans @fontsource/pt-sans @fontsource/rubik @fontsource/onest @fontsource/golos-text; do
+            if ! npm pack "$pkg" --silent; then echo "::warning::Failed to pack font $pkg"; continue; fi
+            tar -xzf *.tgz
+            for w in 400 500 600 700; do
+              cp package/files/*-cyrillic-${w}-normal.woff2 ../dist/fonts/ 2>/dev/null || true
+              cp package/files/*-latin-${w}-normal.woff2 ../dist/fonts/ 2>/dev/null || true
+            done
+            rm -rf package *.tgz
+          done
+
+          cd ..
+          rm -rf tmp_assets
+          FONT_COUNT=$(ls -1 dist/fonts/*.woff2 2>/dev/null | wc -l)
+          echo "Bundled offline fonts: $FONT_COUNT"
+          test "$FONT_COUNT" -ge 16
+
+      - name: Upload dist artifact for Android APK build
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumina-dist
+          path: dist
+          retention-days: 7
+
+      - name: Configure GitHub Pages
+        if: github.ref_type != 'tag'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref_type != 'tag'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-apk:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built PWA assets
+        uses: actions/download-artifact@v4
+        with:
+          name: lumina-dist
+          path: android/app/src/main/assets/www
+
+      - name: Sync Android launcher icons
+        run: |
+          mkdir -p android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi
+          cp web/icons/icon-192.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          cp web/icons/icon-512.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Prepare Android release keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_PATH="$RUNNER_TEMP/lumina-release.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "LUMINA_KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "LUMINA_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_ALIAS=${ANDROID_KEY_ALIAS:-lumina}" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Using repository release keystore from GitHub Secrets."
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias lumina \
+              -storepass lumina-release \
+              -keypass lumina-release \
+              -dname "CN=Lumina Reader, O=Lumina Reader, L=Web, C=RU"
+            echo "LUMINA_KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "LUMINA_KEYSTORE_PASSWORD=lumina-release" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_ALIAS=lumina" >> "$GITHUB_ENV"
+            echo "LUMINA_KEY_PASSWORD=lumina-release" >> "$GITHUB_ENV"
+            echo "Generated temporary release keystore (set ANDROID_KEYSTORE_BASE64 secret for persistent signing)."
+          fi
+
+      - name: Build signed Release APK
+        working-directory: android
+        env:
+          LUMINA_VERSION_NAME: ${{ needs.build.outputs.version }}
+          LUMINA_VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Package Release APK
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          mkdir -p release-assets
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$APK_SRC"
+          cp "$APK_SRC" "release-assets/lumina-reader-v${VERSION}.apk"
+          ls -lh "release-assets/lumina-reader-v${VERSION}.apk"
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumina-reader-apk
+          path: release-assets/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release with APK
+        if: github.event_name == 'push' || inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', needs.build.outputs.version) }}
+          name: Lumina Reader v${{ needs.build.outputs.version }} (PWA + Android APK)
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## Lumina Reader v${{ needs.build.outputs.version }}
+
+            ### Android APK (офлайн, Android 6.0+ / Bigme B6 / E-Ink Carta & Kaleido 3 / 1–2 ГБ ОЗУ)
+            - Скачайте **`lumina-reader-v${{ needs.build.outputs.version }}.apk`** из раздела **Assets** ниже.
+            - Полностью автономная сборка со встроенным Rust/WASM-движком, PDF.js и офлайн-шрифтами.
+            - Автоматический эконом-режим для слабых читалок с 1–2 ГБ ОЗУ и слабым ARM CPU (без урезания функций), адаптация под ч/б Carta и цветной Kaleido 3 (Bigme B6 Color / B&W, Onyx Boox, Meebook, Hisense), обложка книги с прогрессом на экран сна, автообрезка полей PDF и поддержка аппаратных/Bluetooth кнопок.
+          files: |
+            release-assets/*.apk
